@@ -9,7 +9,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type TouchEvent as ReactTouchEvent } from 'react';
 import { forSelectedSite, initialSiteId, siteStorageKey } from '@/lib/site-selection';
 import { departmentsForSite, matchesDepartment } from '@/lib/department-filter';
-import { DEMO_DOCUMENTS, DEMO_EMPLOYEES, DEMO_FEED, DEMO_RECOGNITIONS, DEMO_REPORTS, DEMO_SITES, demoDirectory } from '@/lib/demo-fixture';
+import { DEMO_DOCUMENTS, DEMO_EMPLOYEES, DEMO_FEED, DEMO_PASSPORT_HISTORY, DEMO_RECOGNITIONS, DEMO_REPORTS, DEMO_SITES, demoDirectory } from '@/lib/demo-fixture';
 import { portalName } from '@/lib/portal-branding';
 import { pendingReports, queueReport, syncQueuedReports, type ReportSender } from '@/lib/offline-report-queue';
 import { SAFETY_ALERTS, SAFETY_ALERT_FILTERS, type SafetyAlert, type SafetyAlertCategory } from '@/lib/safety-alerts';
@@ -952,7 +952,19 @@ export default function SafexHome() {
       </div>}
 
       {reportType && currentSite && <ReportWorkflow key={`${reportType}-${currentSite.id}`} type={reportType} tenantId={activeTenantId} site={currentSite} directory={activeDirectory} language={language} onLanguageChange={setLanguage} voiceEnabled={APP_FEATURES.voiceReporting} onBack={backFromReport} onClose={() => setReportType(null)} onSubmit={submitReport} />}
-      {profileSearchOpen && <ProfileSearchDialog site={currentSite} sites={displaySites} companyName={appCompanyName} directory={activeDirectory} directoryMode="supabase" directoryReason={null} employeeCount={DEMO_EMPLOYEES.length} autoEmployeeId={qrEmployeeId ?? undefined} onClose={() => { setProfileSearchOpen(false); setQrEmployeeId(null); }} />}
+      {profileSearchOpen && <ProfileSearchDialog
+        site={currentSite}
+        sites={displaySites}
+        companyName={appCompanyName}
+        tenantId={activeTenantId}
+        directory={activeDirectory}
+        directoryMode="supabase"
+        directoryReason={null}
+        employeeCount={DEMO_EMPLOYEES.length}
+        autoEmployeeId={qrEmployeeId ?? undefined}
+        historyFor={(empNo) => DEMO_PASSPORT_HISTORY[empNo]}
+        onClose={() => { setProfileSearchOpen(false); setQrEmployeeId(null); }}
+      />}
       {moreInfoKind && <MoreInfoDialog kind={moreInfoKind} company={company} onClose={() => setMoreInfoKind(null)} onLogin={() => { setMoreInfoKind(null); setToast({ key: 'Login is unavailable in the UI preview.' }); }} />}
 
 
