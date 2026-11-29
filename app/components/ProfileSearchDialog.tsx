@@ -18,7 +18,6 @@ type Props = {
   directoryReason?: DirectoryUnavailableReason | null;
   employeeCount?: number;
   onClose: () => void;
-  /** Server-backed OTP service for private passport sections; absent means fail closed. */
   /**
    * Employee ID arriving from a QR scan URL (?emp=…). When present the dialog runs the
    * lookup by itself, so the profile opens without anyone typing the Employee ID.
