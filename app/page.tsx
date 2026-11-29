@@ -723,7 +723,7 @@ export default function SafexHome() {
         </>}
 
         {page === 'reports' && <section className="page-panel">
-          <div className="page-heading"><div><span className="eyebrow">{currentSite?.name ?? T('SITE')}</span><h1>{T('reportsTitle')}</h1></div>{!isSingleSite && <button type="button" className="secondary-button" onClick={() => openSitePicker('reports')}>{T('changeSite')}</button>}</div>
+          <div className="page-heading"><div><span className="eyebrow">{T('ALL LOCATIONS')}</span><h1>{T('reportsTitle')}</h1><p>{T('Every location\'s safety reports in one list. Use the location drop-down to narrow it.')}</p></div></div>
           <LoggedReports sites={displaySites} selectedSiteId={siteId} demoReports={demoReports} />
         </section>}
 

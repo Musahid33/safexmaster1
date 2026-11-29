@@ -33,6 +33,7 @@ export const DEMO_SITES: Site[] = [
   {
     id: DEMO_SITE_ID,
     name: 'West Bokaro (WBD)',
+    code: 'WBD',
     region: 'Jharkhand',
     sosNumber: '+91 99999 00003',
     stats: { daysWithoutInjury: 12, nearMissCount: 4, safetyObservationCount: 7, trainingCount: 35 },
@@ -207,5 +208,27 @@ export const DEMO_REPORTS: LoggedReport[] = [
     summary: 'Manual lifting without trolley',
     description: 'Workers 25 kg bags manually utha rahe the; trolley available nahi tha.',
     immediateAction: 'Trolley arranged for the shift', reporterName: 'Pooja Kumari', hasPhoto: false, photoUrl: null
+  },
+  /**
+   * These two exist so the privacy rule is testable, not to fill the feed: Grievance and
+   * Feedback must never appear in the shared "View Reports" list, even though they are stored
+   * in the same device queue. If one of them ever shows up on that screen, the
+   * `isSafetyFeedReport` guard has been broken.
+   */
+  {
+    reference: 'GR-3011', type: 'Grievance', siteId: DEMO_SITE_ID, siteName: 'West Bokaro (WBD)',
+    category: null, area: 'Administration Block', department: null, severity: null,
+    occurredAt: '2026-11-12T10:00:00', filedAt: '2026-11-12T10:15:00', status: 'Open',
+    summary: 'Canteen water quality complaint',
+    description: 'Drinking water cooler ka filter change nahi hua.',
+    immediateAction: null, reporterName: null, hasPhoto: false, photoUrl: null
+  },
+  {
+    reference: 'FB-3012', type: 'Feedback', siteId: DEMO_SITE_ID, siteName: 'West Bokaro (WBD)',
+    category: 'PPE Feedback', area: 'Workshop', department: 'Maintenance', severity: null,
+    occurredAt: '2026-11-13T14:00:00', filedAt: '2026-11-13T14:20:00', status: 'Open',
+    summary: 'Safety shoes size availability',
+    description: 'Chhote size ke safety shoes stock me nahi hain.',
+    immediateAction: null, reporterName: 'Ramesh Kumar', hasPhoto: false, photoUrl: null
   }
 ];

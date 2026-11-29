@@ -83,6 +83,8 @@ export type SiteStats = {
 export type Site = {
   id: string;
   name: string;
+  /** Short code shown in dense tables (e.g. WBD). Falls back to the bracketed part of `name`. */
+  code?: string | null;
   region: string;
   sosNumber: string | null;
   /**
