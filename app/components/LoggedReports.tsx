@@ -5,6 +5,8 @@ import { ClipboardList, Filter, ImagePlus, Loader2, RefreshCw, Search, X } from 
 import { safeResourceUrl } from '@/lib/safe-url';
 import type { ReportStatus, ReportType, Site } from '@/lib/types';
 import { useI18n } from './I18nProvider';
+import DepartmentFilter from './DepartmentFilter';
+import { matchesDepartment } from '@/lib/department-filter';
 import { severityText } from './ReportWorkflow';
 import './logged-reports.css';
 
@@ -67,7 +69,11 @@ function formatDay(value: string | null | undefined): string {
   return new Intl.DateTimeFormat(undefined, { day: '2-digit', month: 'short', year: 'numeric' }).format(date);
 }
 
-export default function LoggedReports({ sites = [], selectedSiteId = '', demoReports }: { sites?: Site[]; selectedSiteId?: string; demoReports?: readonly LoggedReport[] }) {
+export default function LoggedReports({ sites = [], selectedSiteId = '', demoReports }: {
+  sites?: Site[];
+  selectedSiteId?: string;
+  demoReports?: readonly LoggedReport[];
+}) {
   const { T } = useI18n();
   // '' means All locations; sync when the parent page changes the active site.
   const [siteChoice, setSiteChoice] = useState(selectedSiteId);
@@ -78,12 +84,23 @@ export default function LoggedReports({ sites = [], selectedSiteId = '', demoRep
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<'All' | ReportType>('All');
+  /** Department filter. null = all departments at the selected site. */
+  const [department, setDepartment] = useState<string | null>(null);
   const [selected, setSelected] = useState<LoggedReport | null>(null);
   const [photoBroken, setPhotoBroken] = useState(false);
 
   useEffect(() => {
     setSiteChoice(selectedSiteId);
+    // A department belongs to one site, so a site change clears the filter. Keeping it would
+    // hide every report at the new site with no visible reason.
+    setDepartment(null);
   }, [selectedSiteId]);
+
+  /** Departments come from the site the list is currently showing. */
+  const departments = useMemo(() => {
+    const site = sites.find((item) => item.id === (siteChoice || selectedSiteId));
+    return site?.departments ?? [];
+  }, [sites, siteChoice, selectedSiteId]);
 
   const load = useCallback(async (offset = 0, _options: { quiet?: boolean } = {}) => {
     if (demoReports) {
@@ -141,13 +158,14 @@ export default function LoggedReports({ sites = [], selectedSiteId = '', demoRep
     const needle = query.trim().toLowerCase();
     return feed.reports.filter((report) => {
       if (typeFilter !== 'All' && report.type !== typeFilter) return false;
+      if (!matchesDepartment(report.department, department)) return false;
       if (!needle) return true;
       return [report.reference, report.summary, report.description, report.area, report.department, report.reporterName ?? '']
         .join(' ')
         .toLowerCase()
         .includes(needle);
     });
-  }, [feed.reports, typeFilter, query]);
+  }, [feed.reports, typeFilter, query, department]);
 
   const counts = useMemo(() => ({
     open: visible.filter((report) => report.status === 'Open').length,
@@ -186,6 +204,13 @@ export default function LoggedReports({ sites = [], selectedSiteId = '', demoRep
           maxLength={80}
         />
       </div>
+      <DepartmentFilter
+        id="reports-department"
+        departments={departments}
+        value={department}
+        onChange={setDepartment}
+        className="mlr-department-filter"
+      />
     </div>
 
     <div className="mlr-filters" role="group" aria-label="Filter by report type">

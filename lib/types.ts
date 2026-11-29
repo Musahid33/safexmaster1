@@ -48,7 +48,28 @@ export type DirectoryUnavailableReason =
   | 'empty_directory'
   | 'snapshot_unreadable';
 
-export type LifeSavingRule = { title: string; text: string };
+/**
+ * One site's published rule. `scope` says where it applies inside the site: the whole site
+ * (`site`), or one department. The modal groups by scope, so a worker reads the rules that
+ * apply to their own area first.
+ */
+export type LifeSavingRule = {
+  title: string;
+  text: string;
+  /** 'site' = applies to everyone at this location. */
+  scope?: 'site' | 'department';
+  /** Department the rule applies to. Required when scope is 'department'. */
+  department?: string | null;
+};
+
+/** A department published for one site. Used by every site-scoped drop-down. */
+export type SiteDepartment = {
+  id: string;
+  siteId: string;
+  name: string;
+  /** Optional short code shown next to the name (e.g. MNG, ELE). */
+  code?: string | null;
+};
 
 /** Aggregated safety counters for one site, supplied by the tenant data source. */
 export type SiteStats = {
@@ -64,6 +85,12 @@ export type Site = {
   name: string;
   region: string;
   sosNumber: string | null;
+  /**
+   * Departments published for this site. Every site-scoped drop-down (Life Saving Rules,
+   * document vault, reports, feed) reads its options from here, so the list is defined once
+   * per location instead of being typed into each screen.
+   */
+  departments?: readonly SiteDepartment[] | null;
   /** Site-specific published rules, supplied by the tenant when configured. */
   lifeSavingRules?: readonly LifeSavingRule[] | null;
   /** Per-site safety counters; null or absent until the data source supplies them. */

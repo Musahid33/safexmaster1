@@ -29,3 +29,42 @@ test('a single site is selected automatically while multiple sites use a valid s
   assert.equal(initialSiteId('removed', multiple), null);
   assert.equal(initialSiteId(null, []), null);
 });
+
+test('department filtering is site-scoped and keeps site-wide records visible', async () => {
+  const { departmentsForSite, matchesDepartment, forSelectedDepartment, groupByDepartment } = await import('../lib/department-filter.ts');
+  const departments = [
+    { id: 'a1', siteId: 'one', name: 'Mining' },
+    { id: 'a2', siteId: 'one', name: 'Electrical' },
+    { id: 'b1', siteId: 'two', name: 'Workshop' }
+  ];
+
+  // A department belongs to exactly one site, so options never leak across locations.
+  assert.deepEqual(departmentsForSite(departments, 'one').map((d) => d.name), ['Mining', 'Electrical']);
+  assert.deepEqual(departmentsForSite(departments, 'two').map((d) => d.name), ['Workshop']);
+  assert.deepEqual(departmentsForSite(departments, null), []);
+  assert.deepEqual(departmentsForSite(null, 'one'), []);
+
+  // No filter matches everything, including records with no department.
+  assert.equal(matchesDepartment('Mining', null), true);
+  assert.equal(matchesDepartment(null, null), true);
+  assert.equal(matchesDepartment('Mining', 'Mining'), true);
+  assert.equal(matchesDepartment('mining', 'Mining'), true);
+  assert.equal(matchesDepartment('Electrical', 'Mining'), false);
+  // Site-wide content (no department) is never hidden by a department filter.
+  assert.equal(matchesDepartment(null, 'Mining'), true);
+  assert.equal(matchesDepartment('', 'Mining'), true);
+
+  const rows = [
+    { id: 'r1', department: 'Mining' },
+    { id: 'r2', department: 'Electrical' },
+    { id: 'r3', department: null }
+  ];
+  assert.deepEqual(forSelectedDepartment(rows, null).map((r) => r.id), ['r1', 'r2', 'r3']);
+  assert.deepEqual(forSelectedDepartment(rows, 'Mining').map((r) => r.id), ['r1', 'r3']);
+  assert.deepEqual(forSelectedDepartment(rows, 'Electrical').map((r) => r.id), ['r2', 'r3']);
+
+  // Grouping puts the site-wide bucket last so a worker reads their own department first.
+  const groups = groupByDepartment(rows);
+  assert.deepEqual(groups.map((g) => g.department), ['Electrical', 'Mining', null]);
+  assert.deepEqual(groups[2].items.map((r) => r.id), ['r3']);
+});
