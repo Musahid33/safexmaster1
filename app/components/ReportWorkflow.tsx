@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { ArrowLeft, Camera, ChevronRight, ImagePlus, Images, LockKeyhole, MapPin, Search, Send, X } from 'lucide-react';
+import { ArrowLeft, Camera, ChevronRight, ImagePlus, Images, LockKeyhole, MapPin, RotateCcw, Search, Send, X } from 'lucide-react';
 import type { EmployeeDirectory } from '@/lib/employee-directory';
 import type { Employee, HazardCategory, Language, ReportType, SeverityLevel, Site } from '@/lib/types';
 import { HAZARD_CATEGORIES, SEVERITY_LEVELS } from '@/lib/types';
@@ -9,6 +9,7 @@ import { supportsAnonymousReporting } from '@/lib/report-privacy';
 import LanguageStrip from './LanguageStrip';
 import VoiceTextArea from './VoiceTextArea';
 import { useI18n } from './I18nProvider';
+import { clearDraft, readDraft, writeDraft } from '@/lib/report-draft';
 
 type CategoryOption = { value: string; label: string; description: string; icon: string };
 
@@ -46,6 +47,8 @@ export type ReportSubmission = {
 
 type Props = {
   type: ReportType;
+  /** Tenant that owns the draft and the eventual report; drafts are scoped to it. */
+  tenantId: string;
   site: Site;
   directory: EmployeeDirectory;
   language: Language;
@@ -134,7 +137,7 @@ function descriptionConfig(type: ReportType, category: string | null): { label: 
   return { label: '📝 Description', placeholder: 'Describe the details...' };
 }
 
-export default function ReportWorkflow({ type, site, directory, language, onLanguageChange, voiceEnabled, onBack, onClose, onSubmit }: Props) {
+export default function ReportWorkflow({ type, tenantId, site, directory, language, onLanguageChange, voiceEnabled, onBack, onClose, onSubmit }: Props) {
   const { T } = useI18n();
   const categories = CATEGORY_OPTIONS[type] ?? [];
   const [screen, setScreen] = useState<'category' | 'form'>(categories.length ? 'category' : 'form');
@@ -155,6 +158,53 @@ export default function ReportWorkflow({ type, site, directory, language, onLang
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  /** True once a saved draft has been loaded, so the form can say the text was restored. */
+  const [draftRestored, setDraftRestored] = useState(false);
+
+  /**
+   * Restore a draft for this tenant + report type before the worker types anything.
+   *
+   * Runs once per mount. A photo is never stored (a 12 MB image would break the quota), so
+   * only its file name comes back and the form asks for the attachment again.
+   */
+  useEffect(() => {
+    const draft = readDraft(tenantId, type);
+    if (!draft) return;
+    if (draft.category) { setCategory(draft.category); if (categories.length) setScreen('form'); }
+    if (draft.employeeQuery) setEmployeeQuery(draft.employeeQuery);
+    if (draft.employeeNo) {
+      directory.findByEmployeeNo(site.id, draft.employeeNo)
+        .then((match) => { if (match) setEmployee(match); })
+        .catch(() => { /* lookup offline: the typed query is still in the field */ });
+    }
+    if (draft.location) setLocation(draft.location);
+    if (draft.department) setDepartment(draft.department);
+    if (draft.incidentAt) setIncidentAt(draft.incidentAt);
+    if (draft.description) setDescription(draft.description);
+    if (draft.immediateAction) setImmediateAction(draft.immediateAction);
+    if (draft.severity) setSeverity(draft.severity as SeverityLevel);
+    setAnonymous(draft.anonymous);
+    setDraftRestored(true);
+    // Deliberately mount-only: re-running would overwrite what the worker is typing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /**
+   * Save the form as it changes, debounced so a fast typist does not hit storage on every
+   * keystroke. Submitting clears the draft, so a saved report never reopens as unsaved text.
+   */
+  useEffect(() => {
+    if (submitting) return;
+    const timer = setTimeout(() => {
+      writeDraft(tenantId, type, {
+        category, employeeQuery, employeeNo: employee?.empNo ?? null, location, department,
+        incidentAt, description, immediateAction, severity: typeof severity === 'number' ? severity : null,
+        anonymous, photoName: photo?.name ?? null
+      });
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [tenantId, type, category, employeeQuery, employee, location, department,
+      incidentAt, description, immediateAction, severity, anonymous, photo, submitting]);
 
   // The real employee master lives on the server, so the lookup is debounced and
   // cancellable instead of filtering a roster held in the browser.
@@ -341,6 +391,8 @@ export default function ReportWorkflow({ type, site, directory, language, onLang
         photoName: photo?.name ?? null,
         photo
       });
+      // The report is queued; the unsaved draft must not reappear next time.
+      clearDraft(tenantId, type);
     } catch (submissionError) {
       setError(submissionError instanceof Error ? submissionError.message : 'The report could not be saved on this device. Keep this form open and try again.');
     } finally {
@@ -358,6 +410,10 @@ export default function ReportWorkflow({ type, site, directory, language, onLang
         <button className="close-button" type="button" onClick={onClose} aria-label={T('Close report')}><X /></button>
       </div>
       <LanguageStrip language={language} onChange={onLanguageChange} className="workflow-language-strip" />
+      {draftRestored && screen === 'form' && <div className="report-draft-notice" role="status">
+        <RotateCcw size={15} aria-hidden="true" />
+        <span>{T('Your unsaved text from last time was restored. A photo is never saved — attach it again if you need it.')}</span>
+      </div>}
       {screen === 'category' ? <div className="report-category-screen">
         <p className="category-intro">{T('Choose the option that best describes your report. Your selection will tailor the form to the information needed.')}</p>
         <div className="report-category-options">

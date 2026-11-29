@@ -2602,3 +2602,13 @@ textarea.form-control { min-height: 128px; }
   .feed-archive-filters { justify-content: stretch; }
   .feed-archive-filters .department-filter-select { min-width: 0; }
 }
+
+/* Restored-draft banner inside the report form. Calm, not alarming: nothing is wrong,
+   the form simply remembered what was typed before the tab was closed. */
+.report-draft-notice {
+  display: flex; align-items: flex-start; gap: 9px;
+  margin: 0 0 4px; padding: 10px 13px; border-radius: 10px;
+  background: var(--accent-soft, #eff8fb); border: 1px solid var(--line);
+  font-size: 13px; line-height: 1.5; color: var(--text);
+}
+.report-draft-notice svg { flex: none; margin-top: 2px; color: var(--primary); }

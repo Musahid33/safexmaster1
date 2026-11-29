@@ -185,19 +185,19 @@ export default function LoggedReports({ sites = [], selectedSiteId = '', demoRep
 
   return <section className="mlr-card">
     <div className="mlr-head">
-      <h2>Logged reports</h2>
+      <h2>{T('Logged reports')}</h2>
       <div className="mlr-head-tools">
         <select
           className="mlr-site-select"
           value={siteChoice}
           onChange={(event) => setSiteChoice(event.target.value)}
-          aria-label="Filter reports by location"
+          aria-label={T('Filter reports by location')}
         >
-          <option value="">All locations</option>
+          <option value="">{T('All locations')}</option>
           {sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
         <button className="mlr-ghost" type="button" onClick={() => void refresh()} disabled={loading || refreshing}>
-          {loading || refreshing ? <Loader2 size={14} className="mlr-spin" /> : <RefreshCw size={14} />} Refresh
+          {loading || refreshing ? <Loader2 size={14} className="mlr-spin" /> : <RefreshCw size={14} />} {T('Refresh')}
         </button>
       </div>
     </div>
@@ -208,8 +208,8 @@ export default function LoggedReports({ sites = [], selectedSiteId = '', demoRep
         <input
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="Search reference, area or text…"
-          aria-label="Search logged reports"
+          placeholder={T('Search reference, area or text…')}
+          aria-label={T('Search logged reports')}
           maxLength={80}
         />
       </div>
@@ -222,7 +222,7 @@ export default function LoggedReports({ sites = [], selectedSiteId = '', demoRep
       />
     </div>
 
-    <div className="mlr-filters" role="group" aria-label="Filter by report type">
+    <div className="mlr-filters" role="group" aria-label={T('Filter by report type')}>
       <Filter size={14} aria-hidden="true" />
       {TYPE_FILTERS.map((type) => <button
         key={type}
@@ -314,7 +314,9 @@ export default function LoggedReports({ sites = [], selectedSiteId = '', demoRep
       onClick={() => void loadMore()}
       disabled={loadingMore}
     >
-      {loadingMore ? <><Loader2 size={15} className="mlr-spin" /> Loading…</> : `Load ${Math.min(PAGE_SIZE, feed.total - feed.reports.length)} more`}
+      {loadingMore
+        ? <><Loader2 size={15} className="mlr-spin" /> {T('Loading…')}</>
+        : T('Load {count} more', { count: Math.min(PAGE_SIZE, feed.total - feed.reports.length) })}
     </button>}
 
     {selected && <div
@@ -332,7 +334,7 @@ export default function LoggedReports({ sites = [], selectedSiteId = '', demoRep
               <i aria-hidden="true" />{selected.status}
             </span>
           </div>
-          <button className="mlr-modal-close" type="button" onClick={() => setSelected(null)} aria-label="Close report">
+          <button className="mlr-modal-close" type="button" onClick={() => setSelected(null)} aria-label={T('Close report')}>
             <X size={18} />
           </button>
         </div>
@@ -341,24 +343,24 @@ export default function LoggedReports({ sites = [], selectedSiteId = '', demoRep
 
         <dl className="mlr-modal-grid">
           <div><dt>{referenceLabel(selected.type)}</dt><dd><b>{selected.reference}</b></dd></div>
-          <div><dt>Type</dt><dd>{selected.type}</dd></div>
+          <div><dt>{T('Type')}</dt><dd>{selected.type}</dd></div>
           {selected.siteName && <div><dt>{T('Location')}</dt><dd>{selected.siteName}</dd></div>}
-          <div><dt>Category</dt><dd>{selected.category || 'Not stated'}</dd></div>
-          <div><dt>Area / location</dt><dd>{selected.area || 'Not stated'}</dd></div>
-          <div><dt>Department</dt><dd>{selected.department || 'Not stated'}</dd></div>
-          <div><dt>Severity</dt><dd>{selected.severity ? severityText(selected.severity as never) || selected.severity : 'Not stated'}</dd></div>
-          <div><dt>Incident date</dt><dd>{formatDay(selected.occurredAt)}</dd></div>
-          <div><dt>Filed on</dt><dd>{formatDay(selected.filedAt)}</dd></div>
-          <div><dt>Reported by</dt><dd>{selected.reporterName || 'Not recorded'}</dd></div>
+          <div><dt>{T('Category')}</dt><dd>{selected.category || T('Not stated')}</dd></div>
+          <div><dt>{T('Area / location')}</dt><dd>{selected.area || T('Not stated')}</dd></div>
+          <div><dt>{T('Department')}</dt><dd>{selected.department || T('Not stated')}</dd></div>
+          <div><dt>{T('Severity')}</dt><dd>{selected.severity ? severityText(selected.severity as never) || selected.severity : T('Not stated')}</dd></div>
+          <div><dt>{T('Incident date')}</dt><dd>{formatDay(selected.occurredAt)}</dd></div>
+          <div><dt>{T('Filed on')}</dt><dd>{formatDay(selected.filedAt)}</dd></div>
+          <div><dt>{T('Reported by')}</dt><dd>{selected.reporterName || T('Not recorded')}</dd></div>
         </dl>
 
         <div className="mlr-modal-section">
-          <b>Description</b>
+          <b>{T('Description')}</b>
           <p>{selected.description || selected.summary}</p>
         </div>
 
         {selected.immediateAction && <div className="mlr-modal-section">
-          <b>Immediate action</b>
+          <b>{T('Immediate action')}</b>
           <p>{selected.immediateAction}</p>
         </div>}
 

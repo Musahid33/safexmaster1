@@ -177,7 +177,7 @@ export function VaultShelf({ categoryId, siteName, departments = [], documents =
       {shelf.length === 0 && <div className="vault-register-none">
         <b>{T('No documents published yet')}</b>
         <span>{T('Approved files will be listed here once the safety team publishes them from the admin panel.')}</span>
-        <span>Content is not connected in the UI preview.</span>
+        <span>{T('Content is not connected in the UI preview.')}</span>
       </div>}
     </div>
 
@@ -207,7 +207,7 @@ export function VaultShelf({ categoryId, siteName, departments = [], documents =
       {shelf.length === 0 && <div className="vault-register-none">
         <b>{T('No documents published yet')}</b>
         <span>{T('Approved files will be listed here once the safety team publishes them from the admin panel.')}</span>
-        <span>Content is not connected in the UI preview.</span>
+        <span>{T('Content is not connected in the UI preview.')}</span>
       </div>}
     </div>
 
