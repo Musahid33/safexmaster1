@@ -321,11 +321,11 @@ export default function EmployeePassport({ employee, site, companyName, onBack, 
     } finally { setDownloading(false); }
   }
 
-  return <div className="passport-overlay" role="dialog" aria-modal="true" aria-label="Employee Safety Passport">
+  return <div className="passport-overlay" role="dialog" aria-modal="true" aria-label={T('Employee Safety Passport')}>
     <div className="passport-scroll">
       <div className="passport-toolbar">
         <button type="button" onClick={onBack}><ArrowLeft size={16} /> {T('Search another employee')}</button>
-        <span>EMPLOYEE DIRECTORY <span aria-hidden="true">/</span> SAFETY PASSPORT</span>
+        <span>{T('EMPLOYEE DIRECTORY')} <span aria-hidden="true">/</span> {T('SAFETY PASSPORT')}</span>
         <button type="button" className="passport-close" onClick={onClose} aria-label={T('Close employee profile')}><X size={19} /></button>
       </div>
 
@@ -338,8 +338,8 @@ export default function EmployeePassport({ employee, site, companyName, onBack, 
             <div className="pp-hero-main">
               <span className="pp-hero-icon"><IdCard size={24} /></span>
               <div>
-                <h1>Employee Safety Passport</h1>
-                <p>Digital safety credential &amp; records portal</p>
+                <h1>{T('Employee Safety Passport')}</h1>
+                <p>{T('Digital safety credential & records portal')}</p>
               </div>
             </div>
             <div className={`pp-hero-status ${isActive ? '' : 'is-inactive'}`}>
@@ -385,8 +385,8 @@ export default function EmployeePassport({ employee, site, companyName, onBack, 
                   <div className="pp-card-head">
                     <span className="pp-head-icon blue"><UserRound size={17} /></span>
                     <div className="pp-head-copy">
-                      <h3 id="pp-details-title">Personal Details</h3>
-                      <p>Directory-approved employee information</p>
+                      <h3 id="pp-details-title">{T('Personal Details')}</h3>
+                      <p>{T('Directory-approved employee information')}</p>
                     </div>
                     <span className="pp-head-note"><Lock size={12} /> Privacy protected</span>
                   </div>
@@ -403,10 +403,10 @@ export default function EmployeePassport({ employee, site, companyName, onBack, 
                   <div className="pp-card-head">
                     <span className="pp-head-icon blue"><ClipboardCheck size={17} /></span>
                     <div className="pp-head-copy">
-                      <h3 id="pp-summary-title">Safety Record Summary</h3>
-                      <p>Overview of logged safety metrics &amp; activities</p>
+                      <h3 id="pp-summary-title">{T('Safety Record Summary')}</h3>
+                      <p>{T('Overview of logged safety metrics & activities')}</p>
                     </div>
-                    <span className="pp-head-note">Not connected</span>
+                    <span className="pp-head-note">{T('Not connected')}</span>
                   </div>
                   <div className="pp-kpi-grid">
                     {SUMMARY_CARDS.map((category) => {
@@ -423,20 +423,20 @@ export default function EmployeePassport({ employee, site, companyName, onBack, 
                           </span>
                           <span className="pp-kpi-value">🔒</span>
                           <span className="pp-kpi-label">{config.label}</span>
-                          <span className="pp-kpi-caption">Tap to verify & view</span>
+                          <span className="pp-kpi-caption">{T('Tap to verify & view')}</span>
                         </button>
-                        : <button key={category} type="button" className={`pp-kpi ${config.tone}`} onClick={() => openHistory(category)} aria-label={`Open ${config.label} records`}>
+                        : <button key={category} type="button" className={`pp-kpi ${config.tone}`} onClick={() => openHistory(category)} aria-label={T('Open {name} records', { name: config.label })}>
                           <span className="pp-kpi-top">
                             <span className="pp-kpi-icon"><Icon size={15} /></span>
                             <span className="pp-kpi-badge">{rows ? config.badge : null}</span>
                           </span>
                           <span className="pp-kpi-value">{rows ? String(rows.length).padStart(2, '0') : '—'}</span>
                           <span className="pp-kpi-label">{config.label}</span>
-                          <span className="pp-kpi-caption">{rows ? config.caption : 'Requires staff access'}</span>
+                          <span className="pp-kpi-caption">{rows ? config.caption : T('Requires staff access')}</span>
                         </button>;
                     })}
                   </div>
-                  <p className="pp-note"><Lock size={14} /> Feedback &amp; Suggestion, Grievance &amp; Speak Up and the Consequence Record are private: they open only after OTP verification on your registered mobile number. Other record counts are personal performance data — public search shows none.</p>
+                  <p className="pp-note"><Lock size={14} /> {T('Feedback & Suggestion, Grievance & Speak Up and the Consequence Record are private: they open only after OTP verification on your registered mobile number. Other record counts are personal performance data — public search shows none.')}, Grievance &amp; Speak Up and the Consequence Record are private: they open only after OTP verification on your registered mobile number. Other record counts are personal performance data — public search shows none.</p>
                 </section>
               </div>
 
@@ -445,17 +445,17 @@ export default function EmployeePassport({ employee, site, companyName, onBack, 
                   <div className="pp-card-head">
                     <span className="pp-head-icon blue"><GraduationCap size={17} /></span>
                     <div className="pp-head-copy">
-                      <h3 id="pp-training-title">Latest Training Records</h3>
-                      <p>Completed safety sessions</p>
+                      <h3 id="pp-training-title">{T('Latest Training Records')}</h3>
+                      <p>{T('Completed safety sessions')}</p>
                     </div>
-                    <button type="button" className="pp-link" onClick={() => openHistory('training')}>View all <ChevronRight size={12} /></button>
+                    <button type="button" className="pp-link" onClick={() => openHistory('training')}>{T('View all')} <ChevronRight size={12} /></button>
                   </div>
                   <div className="pp-training-list">
                     {trainingRows.length ? trainingRows.map((row, index) => <div className="pp-training-row" key={row.id ?? `${row.date}-${row.title}-${index}`}>
                       <span className="pp-training-icon"><GraduationCap size={16} /></span>
                       <div><b>{row.title}</b><small>{row.date}</small></div>
                       <span className="pp-status">{row.status}</span>
-                    </div>) : <div className="pp-empty"><GraduationCap size={22} /><b>No training records connected</b><span>Training history is not linked to public lookup yet. Nothing is inferred from an Employee ID.</span></div>}
+                    </div>) : <div className="pp-empty"><GraduationCap size={22} /><b>{T('No training records connected')}</b><span>{T('Training history is not linked to public lookup yet. Nothing is inferred from an Employee ID.')}</span></div>}
                   </div>
                 </section>
 
@@ -479,7 +479,7 @@ export default function EmployeePassport({ employee, site, companyName, onBack, 
             <div className="pp-footer-meta">
               <span><CalendarDays size={13} /> Generated on</span>
               <time dateTime={generatedAt.toISOString()}>{formatPassportDate(generatedAt)}</time>
-              <b>Powered by <em>Safex</em></b>
+              <b>{T('Powered by')} <em>Safex</em></b>
             </div>
           </footer>
           <p className="pp-footline">{employer} · Employee Safety Management System · Generated from the Safex employee directory</p>
@@ -493,9 +493,9 @@ export default function EmployeePassport({ employee, site, companyName, onBack, 
           <span className="pp-private-icon"><KeyRound size={18} aria-hidden="true" /></span>
           <div className="pp-private-head-copy">
             <span className="pp-private-eyebrow">PRIVATE SECTION · {CATEGORY[unlock.category].label}</span>
-            <h2 id="pp-private-title">{unlock.stage === 'mobileEntry' ? 'Verify your mobile number' : 'Enter the OTP'}</h2>
+            <h2 id="pp-private-title">{unlock.stage === 'mobileEntry' ? T('Verify your mobile number') : T('Enter the OTP')}</h2>
           </div>
-          <button type="button" className="pp-private-close" onClick={() => setUnlock(null)} aria-label="Close verification"><X size={18} /></button>
+          <button type="button" className="pp-private-close" onClick={() => setUnlock(null)} aria-label={T('Close verification')}><X size={18} /></button>
         </header>
         <p className="pp-private-lead">
           {unlock.stage === 'mobileEntry'
@@ -505,7 +505,7 @@ export default function EmployeePassport({ employee, site, companyName, onBack, 
         {unlock.stage === 'mobileEntry' ? (
           <>
             <label className="pp-private-label">
-              <span>Registered mobile number</span>
+              <span>{T('Registered mobile number')}</span>
               <span className="pp-private-input-row">
                 <Smartphone size={17} aria-hidden="true" />
                 <input
@@ -544,10 +544,10 @@ export default function EmployeePassport({ employee, site, companyName, onBack, 
         {unlock.error && <p className="pp-private-error" role="alert">{unlock.error}</p>}
         <div className="pp-private-actions">
           {unlock.stage === 'mobileEntry'
-            ? <button type="button" className="pp-private-primary" disabled={unlock.busy || !privateAccess} onClick={() => void sendOtp()}><Smartphone size={16} aria-hidden="true" /> {unlock.busy ? 'Sending OTP…' : 'Send OTP'}</button>
+            ? <button type="button" className="pp-private-primary" disabled={unlock.busy || !privateAccess} onClick={() => void sendOtp()}><Smartphone size={16} aria-hidden="true" /> {unlock.busy ? T('Sending OTP…') : T('Send OTP')}</button>
             : <>
-                <button type="button" className="pp-private-primary" disabled={unlock.busy || unlock.otp.length !== 6} onClick={() => void verifyOtp()}><KeyRound size={16} aria-hidden="true" /> {unlock.busy ? 'Verifying…' : `Verify & open ${CATEGORY[unlock.category].label}`}</button>
-                <button type="button" className="pp-private-link" disabled={unlock.busy} onClick={() => void sendOtp()}>Resend OTP</button>
+                <button type="button" className="pp-private-primary" disabled={unlock.busy || unlock.otp.length !== 6} onClick={() => void verifyOtp()}><KeyRound size={16} aria-hidden="true" /> {unlock.busy ? T('Verifying…') : T('Verify & open {name}', { name: CATEGORY[unlock.category].label })}</button>
+                <button type="button" className="pp-private-link" disabled={unlock.busy} onClick={() => void sendOtp()}>{T('Resend OTP')}</button>
               </>}
         </div>
       </div>
@@ -557,13 +557,13 @@ export default function EmployeePassport({ employee, site, companyName, onBack, 
       <div className="passport-record-dialog">
         <header>
           <span className={`passport-record-icon ${active.tone}`}><active.icon size={21} /></span>
-          <div><span>EMPLOYEE PASSPORT / RECORDS</span><h2 id="passport-record-title">{active.label}</h2></div>
-          <button type="button" aria-label="Close records" onClick={() => setActiveCategory(null)}><X size={20} /></button>
+          <div><span>{T('EMPLOYEE PASSPORT / RECORDS')}</span><h2 id="passport-record-title">{active.label}</h2></div>
+          <button type="button" aria-label={T('Close records')} onClick={() => setActiveCategory(null)}><X size={20} /></button>
         </header>
         <div className="passport-record-tools">
-          <label><Search size={16} /><input value={search} onChange={(event) => { setSearch(event.target.value); setPage(0); }} placeholder="Search records…" aria-label="Search records" /></label>
-          <label><SlidersHorizontal size={15} /><select aria-label="Filter by status" value={filter} onChange={(event) => { setFilter(event.target.value); setPage(0); }}><option>All statuses</option>{statuses.map((status) => <option key={status}>{status}</option>)}</select></label>
-          <label><ArrowDown size={15} /><select aria-label="Sort records" value={sort} onChange={(event) => setSort(event.target.value)}><option>Newest first</option><option>Oldest first</option></select></label>
+          <label><Search size={16} /><input value={search} onChange={(event) => { setSearch(event.target.value); setPage(0); }} placeholder={T('Search records…')} aria-label={T('Search records')} /></label>
+          <label><SlidersHorizontal size={15} /><select aria-label={T('Filter by status')} value={filter} onChange={(event) => { setFilter(event.target.value); setPage(0); }}><option>{T('All statuses')}</option>{statuses.map((status) => <option key={status}>{status}</option>)}</select></label>
+          <label><ArrowDown size={15} /><select aria-label={T('Sort records')} value={sort} onChange={(event) => setSort(event.target.value)}><option>{T('Newest first')}</option><option>{T('Oldest first')}</option></select></label>
         </div>
         <div className="passport-table-scroll">
           <table>

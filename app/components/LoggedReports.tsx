@@ -5,6 +5,10 @@ import { ClipboardList, Filter, ImagePlus, Loader2, RefreshCw, Search, X } from 
 import { safeResourceUrl } from '@/lib/safe-url';
 import type { ReportStatus, ReportType, Site } from '@/lib/types';
 import { useI18n } from './I18nProvider';
+import DepartmentFilter from './DepartmentFilter';
+import { matchesDepartment } from '@/lib/department-filter';
+import { isSafetyFeedReport } from '@/lib/report-visibility';
+import { siteShortName } from '@/lib/site-selection';
 import { severityText } from './ReportWorkflow';
 import './logged-reports.css';
 
@@ -67,10 +71,17 @@ function formatDay(value: string | null | undefined): string {
   return new Intl.DateTimeFormat(undefined, { day: '2-digit', month: 'short', year: 'numeric' }).format(date);
 }
 
-export default function LoggedReports({ sites = [], selectedSiteId = '', demoReports }: { sites?: Site[]; selectedSiteId?: string; demoReports?: readonly LoggedReport[] }) {
+export default function LoggedReports({ sites = [], selectedSiteId = '', demoReports }: {
+  sites?: Site[];
+  selectedSiteId?: string;
+  demoReports?: readonly LoggedReport[];
+}) {
   const { T } = useI18n();
-  // '' means All locations; sync when the parent page changes the active site.
-  const [siteChoice, setSiteChoice] = useState(selectedSiteId);
+  /**
+   * '' means All locations. The feed opens on every location so nothing is hidden behind a
+   * filter the worker has to discover, and the location drop-down narrows it on demand.
+   */
+  const [siteChoice, setSiteChoice] = useState('');
   const [feed, setFeed] = useState<Feed>({ reports: [], total: 0 });
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -78,16 +89,28 @@ export default function LoggedReports({ sites = [], selectedSiteId = '', demoRep
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<'All' | ReportType>('All');
+  /** Department filter. null = all departments at the selected site. */
+  const [department, setDepartment] = useState<string | null>(null);
   const [selected, setSelected] = useState<LoggedReport | null>(null);
   const [photoBroken, setPhotoBroken] = useState(false);
 
   useEffect(() => {
-    setSiteChoice(selectedSiteId);
-  }, [selectedSiteId]);
+    // A department belongs to one site, so a site change clears the filter. Keeping it would
+    // hide every report at the new site with no visible reason.
+    setDepartment(null);
+  }, [siteChoice, selectedSiteId]);
+
+  /** Departments come from the site the list is currently showing. */
+  const departments = useMemo(() => {
+    const site = sites.find((item) => item.id === (siteChoice || selectedSiteId));
+    return site?.departments ?? [];
+  }, [sites, siteChoice, selectedSiteId]);
 
   const load = useCallback(async (offset = 0, _options: { quiet?: boolean } = {}) => {
     if (demoReports) {
-      const filteredList = demoReports.filter((report) => !siteChoice || report.siteId === siteChoice);
+      const filteredList = demoReports.filter((report) =>
+        isSafetyFeedReport(report.type) && (!siteChoice || report.siteId === siteChoice)
+      );
       const pageSlice = filteredList.slice(offset, offset + PAGE_SIZE);
       setFeed((current) => ({
         reports: offset > 0 ? [...current.reports, ...pageSlice] : pageSlice,
@@ -140,14 +163,18 @@ export default function LoggedReports({ sites = [], selectedSiteId = '', demoRep
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return feed.reports.filter((report) => {
+      // Grievance, Speak Up, Suggestion and Feedback never reach this shared feed.
+      if (!isSafetyFeedReport(report.type)) return false;
       if (typeFilter !== 'All' && report.type !== typeFilter) return false;
+      if (!matchesDepartment(report.department, department)) return false;
       if (!needle) return true;
-      return [report.reference, report.summary, report.description, report.area, report.department, report.reporterName ?? '']
+      return [report.reference, report.type, report.summary, report.description, report.area,
+        report.department, report.siteName ?? '', report.reporterName ?? '']
         .join(' ')
         .toLowerCase()
         .includes(needle);
     });
-  }, [feed.reports, typeFilter, query]);
+  }, [feed.reports, typeFilter, query, department]);
 
   const counts = useMemo(() => ({
     open: visible.filter((report) => report.status === 'Open').length,
@@ -158,19 +185,19 @@ export default function LoggedReports({ sites = [], selectedSiteId = '', demoRep
 
   return <section className="mlr-card">
     <div className="mlr-head">
-      <h2>Logged reports</h2>
+      <h2>{T('Logged reports')}</h2>
       <div className="mlr-head-tools">
         <select
           className="mlr-site-select"
           value={siteChoice}
           onChange={(event) => setSiteChoice(event.target.value)}
-          aria-label="Filter reports by location"
+          aria-label={T('Filter reports by location')}
         >
-          <option value="">All locations</option>
+          <option value="">{T('All locations')}</option>
           {sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
         <button className="mlr-ghost" type="button" onClick={() => void refresh()} disabled={loading || refreshing}>
-          {loading || refreshing ? <Loader2 size={14} className="mlr-spin" /> : <RefreshCw size={14} />} Refresh
+          {loading || refreshing ? <Loader2 size={14} className="mlr-spin" /> : <RefreshCw size={14} />} {T('Refresh')}
         </button>
       </div>
     </div>
@@ -181,14 +208,21 @@ export default function LoggedReports({ sites = [], selectedSiteId = '', demoRep
         <input
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="Search reference, area or text…"
-          aria-label="Search logged reports"
+          placeholder={T('Search reference, area or text…')}
+          aria-label={T('Search logged reports')}
           maxLength={80}
         />
       </div>
+      <DepartmentFilter
+        id="reports-department"
+        departments={departments}
+        value={department}
+        onChange={setDepartment}
+        className="mlr-department-filter"
+      />
     </div>
 
-    <div className="mlr-filters" role="group" aria-label="Filter by report type">
+    <div className="mlr-filters" role="group" aria-label={T('Filter by report type')}>
       <Filter size={14} aria-hidden="true" />
       {TYPE_FILTERS.map((type) => <button
         key={type}
@@ -227,28 +261,52 @@ export default function LoggedReports({ sites = [], selectedSiteId = '', demoRep
       <span>{T('Try another filter or report a safety concern.')}</span>
     </div>}
 
-    {visible.length > 0 && <ul className="mlr-list">
-      {visible.map((report) => <li key={report.reference} className="mlr-report">
-        <button className="mlr-report-head" type="button" onClick={() => setSelected(report)}>
-          <span className="mlr-report-line">
-            <span className="mlr-report-ref">{report.reference}</span>
-            <span className={`mlr-report-type ${STATUS_CLASS[report.status]}`}>
-              <i aria-hidden="true" />{report.status}
-            </span>
-          </span>
-          <span className="mlr-report-summary">
-            {report.type}{report.category ? ` · ${report.category}` : ''} — {report.summary}
-          </span>
-          <span className="mlr-report-meta">
-            {report.hasPhoto && <ImagePlus size={13} className="mlr-photo-flag" aria-label="Photo attached" />}
-            {!siteChoice && report.siteName && <span className="mlr-report-site">{report.siteName}</span>}
-            <span>{report.area || 'Area not stated'}</span>
-            <span>{report.reporterName || 'Reporter not recorded'}</span>
-            <span>{formatDay(report.filedAt)}</span>
-          </span>
-        </button>
-      </li>)}
-    </ul>}
+    {visible.length > 0 && <div className="mlr-table-wrap">
+      <table className="mlr-table">
+        <caption className="mlr-table-caption">{T('Grievance, Speak Up, Suggestion and Feedback reports are not shown here. They are handled privately by the safety team.')}</caption>
+        <thead>
+          <tr>
+            <th scope="col">{T('Incident ID')}</th>
+            <th scope="col">{T('Type')}</th>
+            <th scope="col">{T('Location')}</th>
+            <th scope="col">{T('Short description')}</th>
+            <th scope="col">{T('Area')}</th>
+            <th scope="col">{T('Reported by')}</th>
+            <th scope="col">{T('Date')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {visible.map((report) => {
+            const site = sites.find((item) => item.id === report.siteId);
+            const shortName = site ? siteShortName(site) : (report.siteName ? siteShortName({ name: report.siteName }) : '—');
+            return <tr key={report.reference} className="mlr-row">
+              <td data-label={T('Incident ID')}>
+                <button className="mlr-row-open" type="button" onClick={() => setSelected(report)} aria-label={T('Open report {ref}', { ref: report.reference })}>
+                  <span className="mlr-report-ref">{report.reference}</span>
+                  {report.hasPhoto && <ImagePlus size={12} className="mlr-photo-flag" aria-label={T('Photo attached')} />}
+                </button>
+              </td>
+              <td data-label={T('Type')}>
+                <span className="mlr-row-type">{report.type}</span>
+                <span className={`mlr-report-type ${STATUS_CLASS[report.status]}`}><i aria-hidden="true" />{report.status}</span>
+              </td>
+              <td data-label={T('Location')} title={report.siteName ?? undefined}>
+                <span className="mlr-row-site">{shortName || '—'}</span>
+              </td>
+              <td data-label={T('Short description')} className="mlr-cell-desc">
+                <button className="mlr-row-desc" type="button" onClick={() => setSelected(report)}>
+                  {report.summary}
+                </button>
+                {report.category && <span className="mlr-row-cat">{report.category}</span>}
+              </td>
+              <td data-label={T('Area')}>{report.area || '—'}</td>
+              <td data-label={T('Reported by')}>{report.reporterName || '—'}</td>
+              <td data-label={T('Date')}><time dateTime={report.filedAt}>{formatDay(report.filedAt)}</time></td>
+            </tr>;
+          })}
+        </tbody>
+      </table>
+    </div>}
 
     {!loading && !error && feed.reports.length < feed.total && <button
       className="mlr-load-more"
@@ -256,7 +314,9 @@ export default function LoggedReports({ sites = [], selectedSiteId = '', demoRep
       onClick={() => void loadMore()}
       disabled={loadingMore}
     >
-      {loadingMore ? <><Loader2 size={15} className="mlr-spin" /> Loading…</> : `Load ${Math.min(PAGE_SIZE, feed.total - feed.reports.length)} more`}
+      {loadingMore
+        ? <><Loader2 size={15} className="mlr-spin" /> {T('Loading…')}</>
+        : T('Load {count} more', { count: Math.min(PAGE_SIZE, feed.total - feed.reports.length) })}
     </button>}
 
     {selected && <div
@@ -274,7 +334,7 @@ export default function LoggedReports({ sites = [], selectedSiteId = '', demoRep
               <i aria-hidden="true" />{selected.status}
             </span>
           </div>
-          <button className="mlr-modal-close" type="button" onClick={() => setSelected(null)} aria-label="Close report">
+          <button className="mlr-modal-close" type="button" onClick={() => setSelected(null)} aria-label={T('Close report')}>
             <X size={18} />
           </button>
         </div>
@@ -283,29 +343,29 @@ export default function LoggedReports({ sites = [], selectedSiteId = '', demoRep
 
         <dl className="mlr-modal-grid">
           <div><dt>{referenceLabel(selected.type)}</dt><dd><b>{selected.reference}</b></dd></div>
-          <div><dt>Type</dt><dd>{selected.type}</dd></div>
-          {selected.siteName && <div><dt>Site</dt><dd>{selected.siteName}</dd></div>}
-          <div><dt>Category</dt><dd>{selected.category || 'Not stated'}</dd></div>
-          <div><dt>Area / location</dt><dd>{selected.area || 'Not stated'}</dd></div>
-          <div><dt>Department</dt><dd>{selected.department || 'Not stated'}</dd></div>
-          <div><dt>Severity</dt><dd>{selected.severity ? severityText(selected.severity as never) || selected.severity : 'Not stated'}</dd></div>
-          <div><dt>Incident date</dt><dd>{formatDay(selected.occurredAt)}</dd></div>
-          <div><dt>Filed on</dt><dd>{formatDay(selected.filedAt)}</dd></div>
-          <div><dt>Reported by</dt><dd>{selected.reporterName || 'Not recorded'}</dd></div>
+          <div><dt>{T('Type')}</dt><dd>{selected.type}</dd></div>
+          {selected.siteName && <div><dt>{T('Location')}</dt><dd>{selected.siteName}</dd></div>}
+          <div><dt>{T('Category')}</dt><dd>{selected.category || T('Not stated')}</dd></div>
+          <div><dt>{T('Area / location')}</dt><dd>{selected.area || T('Not stated')}</dd></div>
+          <div><dt>{T('Department')}</dt><dd>{selected.department || T('Not stated')}</dd></div>
+          <div><dt>{T('Severity')}</dt><dd>{selected.severity ? severityText(selected.severity as never) || selected.severity : T('Not stated')}</dd></div>
+          <div><dt>{T('Incident date')}</dt><dd>{formatDay(selected.occurredAt)}</dd></div>
+          <div><dt>{T('Filed on')}</dt><dd>{formatDay(selected.filedAt)}</dd></div>
+          <div><dt>{T('Reported by')}</dt><dd>{selected.reporterName || T('Not recorded')}</dd></div>
         </dl>
 
         <div className="mlr-modal-section">
-          <b>Description</b>
+          <b>{T('Description')}</b>
           <p>{selected.description || selected.summary}</p>
         </div>
 
         {selected.immediateAction && <div className="mlr-modal-section">
-          <b>Immediate action</b>
+          <b>{T('Immediate action')}</b>
           <p>{selected.immediateAction}</p>
         </div>}
 
         <div className="mlr-modal-section">
-          <b>Photo</b>
+          <b>{T('Attachments')}</b>
           {selectedPhotoUrl && !photoBroken
             ? <a href={selectedPhotoUrl} target="_blank" rel="noreferrer noopener" className="mlr-modal-photo-link">
               <img
@@ -315,8 +375,11 @@ export default function LoggedReports({ sites = [], selectedSiteId = '', demoRep
                 loading="lazy"
                 onError={() => setPhotoBroken(true)}
               />
+              <span className="mlr-modal-photo-hint">{T('Open full size')}</span>
             </a>
-            : <p className="mlr-modal-nophoto">{selectedPhotoUrl ? 'Photo link expired. Tap Refresh to load it again.' : 'No photo attached to this report.'}</p>}
+            : <p className="mlr-modal-nophoto">{selectedPhotoUrl
+              ? T('Photo link expired. Tap Refresh to load it again.')
+              : T('No attachment was added to this report.')}</p>}
         </div>
       </div>
     </div>}

@@ -277,3 +277,63 @@
 }
 
 .mlr-report-site { padding: 1px 7px; border-radius: 999px; background: #eff6ff; color: #1d4ed8; font-size: 10px; font-weight: 700; }
+
+/* ---------- Report table: Incident ID · Type · Location · Description · Area · By · Date ---------- */
+/* The list is a register, not a card feed: a safety manager scans one row per report and taps
+   a row to open the full record. The table collapses into stacked rows on a phone. */
+.mlr-table-wrap { margin: 14px 0 0; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.mlr-table-caption {
+  caption-side: bottom; text-align: left; padding: 10px 2px 0;
+  font-size: 11.5px; line-height: 1.5; color: #6b7c93;
+}
+.mlr-table { width: 100%; border-collapse: collapse; min-width: 760px; }
+.mlr-table thead th {
+  text-align: left; padding: 9px 10px; border-bottom: 2px solid #e2eaf3;
+  font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #5b6b80;
+  white-space: nowrap; background: #f8fbfe;
+}
+.mlr-table tbody td {
+  padding: 11px 10px; border-bottom: 1px solid #eef3f8; vertical-align: top;
+  font-size: 13px; color: #24354a;
+}
+.mlr-row:hover { background: #f7fbff; }
+.mlr-row-open {
+  display: inline-flex; align-items: center; gap: 5px; border: 0; background: none; padding: 0;
+  cursor: pointer; font: inherit; color: inherit;
+}
+.mlr-row-open:hover .mlr-report-ref, .mlr-row-desc:hover { text-decoration: underline; }
+.mlr-row-type { display: block; font-weight: 700; color: #12233b; margin-bottom: 4px; }
+.mlr-row-site {
+  display: inline-block; padding: 2px 7px; border-radius: 6px;
+  background: #eff6ff; color: #1d4ed8; font-size: 11.5px; font-weight: 800; letter-spacing: .04em;
+  white-space: nowrap;
+}
+.mlr-cell-desc { min-width: 200px; max-width: 340px; }
+.mlr-row-desc {
+  border: 0; background: none; padding: 0; margin: 0; text-align: left; cursor: pointer;
+  font: inherit; color: #12233b; line-height: 1.45;
+}
+.mlr-row-cat { display: block; margin-top: 4px; font-size: 11px; font-weight: 700; color: #7a8a9e; }
+.mlr-table time { white-space: nowrap; }
+
+/* Phone: one card per report, with the column name as the label. */
+@media (max-width: 720px) {
+  .mlr-table { min-width: 0; }
+  .mlr-table thead { display: none; }
+  .mlr-table tbody tr {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px;
+    padding: 12px; border: 1px solid #e2eaf3; border-radius: 12px; margin-bottom: 9px; background: #fff;
+  }
+  .mlr-table tbody td { border: 0; padding: 0; }
+  .mlr-table tbody td::before {
+    content: attr(data-label); display: block;
+    font-size: 10px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #8494a8;
+    margin-bottom: 2px;
+  }
+  .mlr-cell-desc { grid-column: 1 / -1; max-width: none; }
+  .mlr-row-site { white-space: normal; }
+}
+
+/* Attachment block in the detail modal. */
+.mlr-modal-photo-link { display: inline-grid; gap: 6px; }
+.mlr-modal-photo-hint { font-size: 11.5px; font-weight: 700; color: #1d4ed8; }

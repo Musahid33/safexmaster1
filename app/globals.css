@@ -2553,3 +2553,62 @@ textarea.form-control { min-height: 128px; }
   background: repeating-linear-gradient(45deg, #7c2d12, #7c2d12 12px, #9a3412 12px, #9a3412 24px);
   color: #fff7ed; text-align: center; padding: 6px 12px; font-size: 12px; font-weight: 700; letter-spacing: .04em;
 }
+
+/* ---------- Site-scoped department filter (Life Saving Rules, vault, reports, feed) ---------- */
+/* One control, one shape: the drop-down looks the same wherever it appears, so a worker
+   recognises "kis department ka" on every screen without re-learning the layout. */
+.department-filter {
+  display: flex; align-items: center; gap: 9px; flex-wrap: wrap;
+}
+.department-filter-label {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12.5px; font-weight: 700; color: var(--muted);
+  text-transform: uppercase; letter-spacing: .05em;
+}
+.department-filter-label svg { color: var(--primary); }
+.department-filter-select {
+  min-width: 190px; max-width: 260px; padding: 9px 12px; font-size: 14px; font-weight: 600;
+}
+
+/* Life Saving Rules: department sections, site-wide rules last and visually separated. */
+.life-rule-filters { margin: 0 0 4px; }
+.life-rule-groups { display: grid; gap: 20px; }
+.life-rule-group { display: grid; gap: 0; }
+.life-rule-group-head {
+  display: flex; align-items: center; gap: 9px; flex-wrap: wrap;
+  padding: 10px 12px; border-radius: 11px;
+  background: var(--surface-2); border: 1px solid var(--line);
+}
+.life-rule-group-head h3 { margin: 0; font-size: 14px; font-weight: 800; color: var(--text); }
+.life-rule-group-head small { margin-left: auto; font-size: 12px; font-weight: 700; color: var(--muted); }
+.life-rule-group-icon { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; background: var(--accent); color: var(--primary); flex: none; }
+.life-rule-group .life-rule-list { margin: 12px 0 0; }
+.life-rule-group-site .life-rule-group-head { border-style: dashed; }
+
+/* Vault shelf: the drop-down sits with the shelf heading, never over the register table. */
+.vault-shelf-head { flex-wrap: wrap; }
+.vault-department-filter { margin-left: auto; }
+
+/* Report list + feed archive toolbars. */
+.mlr-toolbar { flex-wrap: wrap; }
+.mlr-department-filter { margin-left: auto; }
+.feed-archive-filters { display: flex; justify-content: flex-end; margin: 0 0 14px; }
+.feed-archive-filters .department-filter-select { min-width: 200px; }
+
+@media (max-width: 620px) {
+  .department-filter { width: 100%; }
+  .department-filter-select { flex: 1 1 auto; max-width: none; }
+  .vault-department-filter, .mlr-department-filter { margin-left: 0; }
+  .feed-archive-filters { justify-content: stretch; }
+  .feed-archive-filters .department-filter-select { min-width: 0; }
+}
+
+/* Restored-draft banner inside the report form. Calm, not alarming: nothing is wrong,
+   the form simply remembered what was typed before the tab was closed. */
+.report-draft-notice {
+  display: flex; align-items: flex-start; gap: 9px;
+  margin: 0 0 4px; padding: 10px 13px; border-radius: 10px;
+  background: var(--accent-soft, #eff8fb); border: 1px solid var(--line);
+  font-size: 13px; line-height: 1.5; color: var(--text);
+}
+.report-draft-notice svg { flex: none; margin-top: 2px; color: var(--primary); }

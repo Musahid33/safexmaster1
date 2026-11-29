@@ -18,6 +18,11 @@ export type HomeFeedItem = {
   siteId?: string | null;
   /** Present when a published circular/notice carries a file or a link. */
   attachmentUrl?: string | null;
+  /**
+   * Department the item is addressed to. Absent/null means the item is site-wide, which is
+   * how a notice reaches everyone at the location regardless of their department.
+   */
+  department?: string | null;
 };
 
 export type HomeFeedSharePayload = {

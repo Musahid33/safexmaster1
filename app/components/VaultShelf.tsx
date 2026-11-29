@@ -10,6 +10,9 @@ import { VAULT_CATEGORIES } from '@/lib/content/catalog';
 import { registerDate, registerValidity, registerToday } from '@/lib/content/register';
 import { appendResourceQuery, safeExternalUrl, safeResourceUrl } from '@/lib/safe-url';
 import { useI18n } from './I18nProvider';
+import DepartmentFilter from './DepartmentFilter';
+import { forSelectedDepartment } from '@/lib/department-filter';
+import type { SiteDepartment } from '@/lib/types';
 import { DOCUMENT_VAULT_CATEGORIES, type VaultCategoryId, type VaultDocument } from './DocumentVault';
 
 /**
@@ -40,9 +43,11 @@ const SHELF_ICON: Record<VaultCategoryId, LucideIcon> = {
   'policies-procedures': ScrollText
 };
 
-export function VaultShelf({ categoryId, siteName, documents = [], onBack }: {
+export function VaultShelf({ categoryId, siteName, departments = [], documents = [], onBack }: {
   categoryId: VaultCategoryId;
   siteName: string;
+  /** Departments published for the selected site; drives the shelf's drop-down. */
+  departments?: readonly SiteDepartment[];
   documents?: VaultDocument[];
   onBack: () => void;
 }) {
@@ -50,14 +55,19 @@ export function VaultShelf({ categoryId, siteName, documents = [], onBack }: {
   const locale = LANGUAGE_LOCALE[language];
   const category = DOCUMENT_VAULT_CATEGORIES.find((item) => item.id === categoryId);
   const [openId, setOpenId] = useState<string | null>(null);
+  /** Department filter for this shelf. null = every department plus site-wide documents. */
+  const [department, setDepartment] = useState<string | null>(null);
   const detailRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<HTMLIFrameElement>(null);
 
-  useEffect(() => { setOpenId(null); }, [categoryId]);
+  useEffect(() => { setOpenId(null); setDepartment(null); }, [categoryId]);
 
   const shelf = useMemo(
-    () => documents.filter((document) => document.category === categoryId),
-    [documents, categoryId]
+    () => forSelectedDepartment(
+      documents.filter((document) => document.category === categoryId),
+      department
+    ),
+    [documents, categoryId, department]
   );
 
   // Opening a row on a phone should land on the document, not leave the reader at the table.
@@ -114,6 +124,13 @@ export function VaultShelf({ categoryId, siteName, documents = [], onBack }: {
         <h1>{T(category.title)}</h1>
         <p>{T(category.description)} · {T('{count} published', { count })}</p>
       </div>
+      <DepartmentFilter
+        id={`vault-department-${categoryId}`}
+        departments={departments}
+        value={department}
+        onChange={setDepartment}
+        className="vault-department-filter"
+      />
     </div>
 
     <div className="vault-register-wrap">
@@ -160,7 +177,7 @@ export function VaultShelf({ categoryId, siteName, documents = [], onBack }: {
       {shelf.length === 0 && <div className="vault-register-none">
         <b>{T('No documents published yet')}</b>
         <span>{T('Approved files will be listed here once the safety team publishes them from the admin panel.')}</span>
-        <span>Content is not connected in the UI preview.</span>
+        <span>{T('Content is not connected in the UI preview.')}</span>
       </div>}
     </div>
 
@@ -190,7 +207,7 @@ export function VaultShelf({ categoryId, siteName, documents = [], onBack }: {
       {shelf.length === 0 && <div className="vault-register-none">
         <b>{T('No documents published yet')}</b>
         <span>{T('Approved files will be listed here once the safety team publishes them from the admin panel.')}</span>
-        <span>Content is not connected in the UI preview.</span>
+        <span>{T('Content is not connected in the UI preview.')}</span>
       </div>}
     </div>
 

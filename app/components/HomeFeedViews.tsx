@@ -1,11 +1,14 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { ArrowLeft, BellRing, CalendarDays, Check, ChevronRight, Clock3, ExternalLink, FileText, MapPin, Share2, X, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, BellRing, Building2, CalendarDays, Check, ChevronRight, Clock3, ExternalLink, FileText, MapPin, Share2, X, type LucideIcon } from 'lucide-react';
 import { buildHomeFeedShareData, formatHomeFeedDate, formatHomeFeedTime, type HomeFeedItem, type HomeFeedKind } from '@/lib/home-content';
 import { LANGUAGE_LOCALE } from '@/lib/i18n';
 import { safeResourceUrl } from '@/lib/safe-url';
 import { useI18n } from './I18nProvider';
+import DepartmentFilter from './DepartmentFilter';
+import { forSelectedDepartment } from '@/lib/department-filter';
+import type { SiteDepartment } from '@/lib/types';
 
 type ArchiveConfig = { eyebrow: string; title: string; description: string };
 const ARCHIVE_CONFIG: Record<HomeFeedKind, ArchiveConfig> = {
@@ -33,9 +36,11 @@ export function filterFeedItems(items: HomeFeedItem[], kind: HomeFeedKind): Home
   return items.filter((item) => item.type === 'Circular' || item.type === 'Notice');
 }
 
-export function FeedArchivePage({ kind, siteName, items: published, onOpenItem, onBack }: {
+export function FeedArchivePage({ kind, siteName, departments = [], items: published, onOpenItem, onBack }: {
   kind: HomeFeedKind;
   siteName: string;
+  /** Departments published for the selected site; drives the archive's drop-down. */
+  departments?: readonly SiteDepartment[];
   /** Published entries from the database. Nothing is invented when this is empty. */
   items: HomeFeedItem[];
   onOpenItem: (item: HomeFeedItem) => void;
@@ -44,13 +49,23 @@ export function FeedArchivePage({ kind, siteName, items: published, onOpenItem, 
   const { language, T } = useI18n();
   const locale = LANGUAGE_LOCALE[language];
   const config = ARCHIVE_CONFIG[kind];
-  const items = filterFeedItems(published, kind);
+  /** Department filter. null = everything published for the site. */
+  const [department, setDepartment] = useState<string | null>(null);
+  const items = forSelectedDepartment(filterFeedItems(published, kind), department);
   const ArchiveIcon = FEED_ICON[kind];
 
   return <section className="page-panel feed-archive-page">
     <div className="page-heading feed-page-heading">
       <div><span className="eyebrow">{T(config.eyebrow)} · {siteName}</span><h1>{T(config.title)}</h1><p>{T(config.description)}</p></div>
       <button className="secondary-button feed-back-button" type="button" onClick={onBack}><ArrowLeft size={16} /> {T('Home')}</button>
+    </div>
+    <div className="feed-archive-filters">
+      <DepartmentFilter
+        id={`feed-department-${kind}`}
+        departments={departments}
+        value={department}
+        onChange={setDepartment}
+      />
     </div>
     <div className="feed-archive-list">
       {items.map((item) => {
@@ -62,6 +77,7 @@ export function FeedArchivePage({ kind, siteName, items: published, onOpenItem, 
             <b>{item.title}</b>
             <small>{item.summary}</small>
             {item.location && <span className="feed-archive-location"><MapPin size={13} />{item.location}</span>}
+            <span className="feed-archive-location"><Building2 size={13} />{item.department ?? T('All departments')}</span>
             {item.attachmentUrl && <span className="feed-archive-location"><ExternalLink size={13} />{T('Attachment')}</span>}
           </span>
           <ChevronRight className="feed-archive-arrow" size={19} />
@@ -137,7 +153,7 @@ export function HomeFeedDetailDialog({ item, siteName, onClose }: { item: HomeFe
         <div><span className="eyebrow">{T(item.type).toLocaleUpperCase(locale)} · {siteName}</span><h2 id="feed-detail-title">{item.title}</h2></div>
         <button className="close-button" type="button" onClick={onClose} aria-label={T('Close details')}><X /></button>
       </div>
-      <div className="feed-detail-meta"><span><Icon size={16} />{formatHomeFeedDate(item.date, locale)}</span>{item.type === 'Event' && <span><Clock3 size={16} />{formatHomeFeedTime(item.date, locale)}</span>}{item.location && <span><MapPin size={16} />{item.location}</span>}</div>
+      <div className="feed-detail-meta"><span><Icon size={16} />{formatHomeFeedDate(item.date, locale)}</span>{item.type === 'Event' && <span><Clock3 size={16} />{formatHomeFeedTime(item.date, locale)}</span>}{item.location && <span><MapPin size={16} />{item.location}</span>}<span><Building2 size={16} />{item.department ?? T('All departments')}</span></div>
       <p className="feed-detail-summary">{item.summary}</p>
       <div className="feed-detail-body">{item.details}</div>
       <div className="feed-detail-actions">

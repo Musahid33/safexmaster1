@@ -10,24 +10,42 @@
  * ================================================================================
  */
 import type { HomeFeedItem } from './home-content';
-import type { Employee, Site } from './types';
+import type { Employee, Site, SiteDepartment } from './types';
 import type { RecognitionGalleryItem } from '@/app/components/RewardCarousel';
 import type { LoggedReport } from '@/app/components/LoggedReports';
+import type { VaultDocument } from '@/app/components/DocumentVault';
 
 export const DEMO_SITE_ID = 'demo-wbd';
+/**
+ * Departments published per site. Every site-scoped drop-down reads from here, so adding a
+ * department in the data adds it to the filter everywhere at once.
+ */
+export const DEMO_DEPARTMENTS: SiteDepartment[] = [
+  { id: 'dept-wbd-mining', siteId: DEMO_SITE_ID, name: 'Mining', code: 'MNG' },
+  { id: 'dept-wbd-electrical', siteId: DEMO_SITE_ID, name: 'Electrical', code: 'ELE' },
+  { id: 'dept-wbd-maintenance', siteId: DEMO_SITE_ID, name: 'Maintenance', code: 'MNT' },
+  { id: 'dept-wbd-dispatch', siteId: DEMO_SITE_ID, name: 'Dispatch', code: 'DSP' },
+  { id: 'dept-wbd-operations', siteId: DEMO_SITE_ID, name: 'Operations', code: 'OPS' },
+  { id: 'dept-wbd-logistics', siteId: DEMO_SITE_ID, name: 'Logistics', code: 'LOG' }
+];
 
 export const DEMO_SITES: Site[] = [
   {
     id: DEMO_SITE_ID,
     name: 'West Bokaro (WBD)',
+    code: 'WBD',
     region: 'Jharkhand',
     sosNumber: '+91 99999 00003',
     stats: { daysWithoutInjury: 12, nearMissCount: 4, safetyObservationCount: 7, trainingCount: 35 },
+    departments: DEMO_DEPARTMENTS,
     lifeSavingRules: [
-      { title: 'Work at height', text: 'Harness aur lifeline ke bina 1.8 m se upar kaam mat karo.' },
-      { title: 'Working near water bodies', text: 'Life jacket ke bina tailing dam ke paas kaam nahi.' },
-      { title: 'Heavy equipment isolation', text: 'Shovel/dumper ki maintenance se pehle isolation lagao.' },
-      { title: 'Energy isolation', text: 'Machine par kaam se pehle lockout-tagout lagao.' }
+      { title: 'Work at height', text: 'Harness aur lifeline ke bina 1.8 m se upar kaam mat karo.', scope: 'site' },
+      { title: 'Working near water bodies', text: 'Life jacket ke bina tailing dam ke paas kaam nahi.', scope: 'site' },
+      { title: 'Energy isolation', text: 'Machine par kaam se pehle lockout-tagout lagao.', scope: 'site' },
+      { title: 'Heavy equipment isolation', text: 'Shovel/dumper ki maintenance se pehle isolation lagao, keys apne paas rakho.', scope: 'department', department: 'Maintenance' },
+      { title: 'Dumper blind spot', text: 'Reversing se pehle spotter ka signal lo, blind spot me kabhi na chalo.', scope: 'department', department: 'Mining' },
+      { title: 'Live panel work', text: 'Live panel par kaam sirf permit aur PPE ke saath, akela kabhi nahi.', scope: 'department', department: 'Electrical' },
+      { title: 'Loading zone speed', text: 'Loading zone me 10 km/h se zyada nahi.', scope: 'department', department: 'Dispatch' }
     ]
   }
 ];
@@ -75,26 +93,71 @@ export const DEMO_FEED: HomeFeedItem[] = [
     title: 'Tailing Dam Emergency Drill', date: '2026-11-28T09:30:00',
     summary: 'Dam breach siren aur evacuation route drill.',
     details: 'West Bokaro ke sabhi shift workers ke liye. Assembly point: Gate 2.',
-    location: 'Tailing Dam Gate'
+    location: 'Tailing Dam Gate', department: null
   },
   {
     id: 'demo-ev-2', type: 'Event', siteId: DEMO_SITE_ID,
     title: 'Dumper Safety Toolbox Talk', date: '2026-12-02T08:00:00',
     summary: 'Blind spot aur reversing procedure par session.',
     details: 'Sabhi dumper operators aur spotters ke liye.',
-    location: 'Dumper Workshop'
+    location: 'Dumper Workshop', department: 'Mining'
   },
   {
     id: 'demo-ci-1', type: 'Circular', siteId: DEMO_SITE_ID,
     title: 'Revised isolation procedure — WBD', date: '2026-11-15T10:00:00',
     summary: 'Dumper/shovel maintenance isolation checklist update.',
-    details: 'Purana checklist 20 Nov se invalid hai. Naya checklist workshop notice board par hai.'
+    details: 'Purana checklist 20 Nov se invalid hai. Naya checklist workshop notice board par hai.',
+    department: 'Maintenance'
   },
   {
     id: 'demo-no-1', type: 'Notice', siteId: DEMO_SITE_ID,
     title: 'Notice: Hot work permit timing change', date: '2026-11-18T16:00:00',
     summary: 'Hot work permit ab 6 AM se 6 PM tak hi jari hoga.',
-    details: 'Night shift me hot work ke liye alag approval chahiye.'
+    details: 'Night shift me hot work ke liye alag approval chahiye.',
+    department: 'Maintenance'
+  }
+];
+
+/**
+ * Sample vault rows, one shelf each, tagged with the department that owns them, so the
+ * shelf's department drop-down and the "site-wide + my department" grouping can be reviewed.
+ * None of these files exist — the shelf shows the register without a viewer.
+ */
+export const DEMO_DOCUMENTS: VaultDocument[] = [
+  {
+    id: 'demo-doc-1', category: 'sop-swp', title: 'Dumper operating SOP', summary: 'Pre-start checks, reversing and parking procedure.',
+    documentCode: 'WBD-SOP-014', documentType: 'sop', revision: 'R3', department: 'Mining', section: 'Operation',
+    effectiveDate: '2026-04-01', validUpto: '2027-03-31', publishedAt: '2026-04-02', fileUrl: null, fileName: null, mimeType: null, external: false
+  },
+  {
+    id: 'demo-doc-2', category: 'sop-swp', title: 'Lockout-tagout (LOTO) procedure', summary: 'Isolation steps for electrical and mechanical work.',
+    documentCode: 'WBD-SWP-009', documentType: 'swp', revision: 'R2', department: 'Electrical', section: 'Maintenance',
+    effectiveDate: '2026-06-15', validUpto: '2027-06-14', publishedAt: '2026-06-16', fileUrl: null, fileName: null, mimeType: null, external: false
+  },
+  {
+    id: 'demo-doc-3', category: 'sop-swp', title: 'Working at height procedure', summary: 'Harness, lifeline and anchor-point requirements.',
+    documentCode: 'WBD-SWP-021', documentType: 'swp', revision: 'R1', department: null, section: 'Safety',
+    effectiveDate: '2026-01-10', validUpto: '2027-01-09', publishedAt: '2026-01-11', fileUrl: null, fileName: null, mimeType: null, external: false
+  },
+  {
+    id: 'demo-doc-4', category: 'risk-assessments', title: 'Dumper maintenance JHA', summary: 'Job hazard analysis for hydraulic hose replacement.',
+    documentCode: 'WBD-JHA-031', documentType: 'risk_assessment', revision: 'R1', department: 'Maintenance', section: 'Workshop',
+    effectiveDate: '2026-05-20', validUpto: '2026-12-31', publishedAt: '2026-05-21', fileUrl: null, fileName: null, mimeType: null, external: false
+  },
+  {
+    id: 'demo-doc-5', category: 'risk-assessments', title: 'Manual material handling HIRA', summary: 'Lifting limits, trolley use and team-lift rules.',
+    documentCode: 'WBD-HIRA-017', documentType: 'risk_assessment', revision: 'R2', department: 'Dispatch', section: 'Loading',
+    effectiveDate: '2026-03-05', validUpto: '2026-11-30', publishedAt: '2026-03-06', fileUrl: null, fileName: null, mimeType: null, external: false
+  },
+  {
+    id: 'demo-doc-6', category: 'legal-compliance', title: 'Statutory register — WBD', summary: 'Factories Act and Mines Act compliance register.',
+    documentCode: 'WBD-LR-001', documentType: 'legal_register', revision: 'R4', department: null, section: 'Safety',
+    effectiveDate: '2026-04-01', validUpto: '2027-03-31', publishedAt: '2026-04-03', fileUrl: null, fileName: null, mimeType: null, external: false
+  },
+  {
+    id: 'demo-doc-7', category: 'policies-procedures', title: 'Site safety policy', summary: 'Management commitment, responsibilities and stop-work authority.',
+    documentCode: 'WBD-POL-002', documentType: 'policy', revision: 'R2', department: null, section: 'Safety',
+    effectiveDate: '2026-02-01', validUpto: '2027-01-31', publishedAt: '2026-02-02', fileUrl: null, fileName: null, mimeType: null, external: false
   }
 ];
 
@@ -145,5 +208,27 @@ export const DEMO_REPORTS: LoggedReport[] = [
     summary: 'Manual lifting without trolley',
     description: 'Workers 25 kg bags manually utha rahe the; trolley available nahi tha.',
     immediateAction: 'Trolley arranged for the shift', reporterName: 'Pooja Kumari', hasPhoto: false, photoUrl: null
+  },
+  /**
+   * These two exist so the privacy rule is testable, not to fill the feed: Grievance and
+   * Feedback must never appear in the shared "View Reports" list, even though they are stored
+   * in the same device queue. If one of them ever shows up on that screen, the
+   * `isSafetyFeedReport` guard has been broken.
+   */
+  {
+    reference: 'GR-3011', type: 'Grievance', siteId: DEMO_SITE_ID, siteName: 'West Bokaro (WBD)',
+    category: null, area: 'Administration Block', department: null, severity: null,
+    occurredAt: '2026-11-12T10:00:00', filedAt: '2026-11-12T10:15:00', status: 'Open',
+    summary: 'Canteen water quality complaint',
+    description: 'Drinking water cooler ka filter change nahi hua.',
+    immediateAction: null, reporterName: null, hasPhoto: false, photoUrl: null
+  },
+  {
+    reference: 'FB-3012', type: 'Feedback', siteId: DEMO_SITE_ID, siteName: 'West Bokaro (WBD)',
+    category: 'PPE Feedback', area: 'Workshop', department: 'Maintenance', severity: null,
+    occurredAt: '2026-11-13T14:00:00', filedAt: '2026-11-13T14:20:00', status: 'Open',
+    summary: 'Safety shoes size availability',
+    description: 'Chhote size ke safety shoes stock me nahi hain.',
+    immediateAction: null, reporterName: 'Ramesh Kumar', hasPhoto: false, photoUrl: null
   }
 ];
