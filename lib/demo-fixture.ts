@@ -232,3 +232,57 @@ export const DEMO_REPORTS: LoggedReport[] = [
     immediateAction: null, reporterName: 'Ramesh Kumar', hasPhoto: false, photoUrl: null
   }
 ];
+
+/**
+ * Sample passport records, so the Employee Safety Passport is reviewable end to end.
+ *
+ * Until this existed the passport rendered every summary card as "—" and "Requires staff
+ * access", which looked broken rather than empty. These are per-employee rows keyed by
+ * employee number; the salary slip is the last entry and is behind the same PIN as the other
+ * private cards.
+ */
+export const DEMO_PASSPORT_HISTORY: Record<string, {
+  nearMiss: { date: string; isoDate: string; title: string; detail: string; severity: string; status: string }[];
+  hazard: { date: string; isoDate: string; title: string; detail: string; severity: string; status: string }[];
+  training: { date: string; isoDate: string; title: string; detail: string; status: string }[];
+  rewards: { date: string; isoDate: string; title: string; detail: string; status: string }[];
+  salarySlip: { date: string; isoDate: string; title: string; detail: string; status: string; tag?: string }[];
+}> = {
+  'DEMO-3001': {
+    nearMiss: [
+      { date: '14 Nov 2026', isoDate: '2026-11-14', title: 'Slippery walkway', detail: 'Tailing Dam walkway — mud after rain', severity: 'High', status: 'Open' }
+    ],
+    hazard: [
+      { date: '16 Nov 2026', isoDate: '2026-11-16', title: 'Hydraulic hose leak', detail: 'Dumper-07, high-pressure spray risk', severity: 'Major', status: 'In Progress' },
+      { date: '02 Oct 2026', isoDate: '2026-10-02', title: 'Missing machine guard', detail: 'Conveyor pulley guard removed', severity: 'Moderate', status: 'Closed' }
+    ],
+    training: [
+      { date: '02 Nov 2026', isoDate: '2026-11-02', title: 'Work at height refresher', detail: 'Full day · Harness practical', status: 'Completed' },
+      { date: '18 Sep 2026', isoDate: '2026-09-18', title: 'Dumper reversing procedure', detail: 'Half day · Blind spot drill', status: 'Completed' }
+    ],
+    rewards: [
+      { date: '30 Oct 2026', isoDate: '2026-10-30', title: 'Safety Champion of the Month', detail: 'Reported 5 hazards in October', status: 'Earned' }
+    ],
+    salarySlip: [
+      { date: 'November 2026', isoDate: '2026-11-30', title: 'November 2026', detail: 'Net pay ₹28,450 · 26 days', status: 'Paid', tag: 'PDF' },
+      { date: 'October 2026', isoDate: '2026-10-31', title: 'October 2026', detail: 'Net pay ₹27,980 · 25 days', status: 'Paid', tag: 'PDF' },
+      { date: 'September 2026', isoDate: '2026-09-30', title: 'September 2026', detail: 'Net pay ₹28,100 · 26 days', status: 'Paid', tag: 'PDF' }
+    ]
+  },
+  'DEMO-3002': {
+    nearMiss: [],
+    hazard: [
+      { date: '11 Nov 2026', isoDate: '2026-11-11', title: 'Exposed live wire', detail: 'Workshop Bay 2 — temporary panel', severity: 'Critical', status: 'Closed' }
+    ],
+    training: [
+      { date: '20 Oct 2026', isoDate: '2026-10-20', title: 'LOTO authorised person', detail: 'Two day certification', status: 'Completed' }
+    ],
+    rewards: [
+      { date: '30 Oct 2026', isoDate: '2026-10-30', title: 'Recognition — quick isolation', detail: 'Isolated a live panel before contact', status: 'Earned' }
+    ],
+    salarySlip: [
+      { date: 'November 2026', isoDate: '2026-11-30', title: 'November 2026', detail: 'Net pay ₹31,200 · 26 days', status: 'Paid', tag: 'PDF' },
+      { date: 'October 2026', isoDate: '2026-10-31', title: 'October 2026', detail: 'Net pay ₹30,850 · 25 days', status: 'Paid', tag: 'PDF' }
+    ]
+  }
+};

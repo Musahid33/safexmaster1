@@ -406,3 +406,14 @@
   .passport-record-dialog { width: 100%; max-height: none; border: 0; box-shadow: none; }
   .passport-record-tools, .passport-record-dialog > footer, .passport-record-dialog > header button { display: none !important; }
 }
+
+/* PIN dialog footnote: where to go when the PIN is forgotten. Small and quiet — it is a
+   reassurance line, not a warning. */
+.pp-private-footnote {
+  margin: 10px 0 0;
+  font-size: 11.5px; line-height: 1.5; text-align: center; color: var(--pp-muted, #6b7c93);
+}
+
+/* Salary slip card: same card, but the amount is the headline, so it reads a little wider. */
+.pp-kpi.slate .pp-kpi-icon { background: #eef2f7; color: #334a63; }
+.pp-kpi.slate .pp-kpi-value { color: #1b2c40; }

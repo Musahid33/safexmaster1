@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Search, X } from 'lucide-react';
 import type { EmployeeDirectory } from '@/lib/employee-directory';
-import type { PrivateAccessGateway } from '@/lib/private-access';
 import type { DirectoryUnavailableReason, Employee, Site } from '@/lib/types';
 import { useI18n } from './I18nProvider';
 import EmployeePassport, { type PassportHistory } from './EmployeePassport';
@@ -20,7 +19,6 @@ type Props = {
   employeeCount?: number;
   onClose: () => void;
   /** Server-backed OTP service for private passport sections; absent means fail closed. */
-  privateAccess?: PrivateAccessGateway | null;
   /**
    * Employee ID arriving from a QR scan URL (?emp=…). When present the dialog runs the
    * lookup by itself, so the profile opens without anyone typing the Employee ID.
@@ -28,6 +26,17 @@ type Props = {
   autoEmployeeId?: string;
   /** Passed through to the passport so the footer QR points back to this entry path. */
   profileQrPath?: string;
+  /** Tenant that owns the passport PIN entry. */
+  tenantId?: string;
+  /**
+   * Records for a resolved employee, looked up by employee number.
+   *
+   * The dialog does not know which employee the worker will search for until the lookup
+   * returns, so the caller supplies a resolver instead of a fixed record. When the data layer
+   * returns this becomes one request per opened profile; the component does not change.
+   */
+  historyFor?: (employeeNo: string) => PassportHistory | undefined;
+  /** Fixed records, used by the design preview where there is only one employee. */
   history?: PassportHistory;
 };
 
@@ -51,7 +60,7 @@ const UNAVAILABLE_HINT: Record<DirectoryUnavailableReason, string> = {
 };
 type UiMessage = { key: string; params?: Record<string, string | number> };
 
-export default function ProfileSearchDialog({ site, sites, companyName, directory, directoryMode, directoryReason, employeeCount = 0, onClose, privateAccess = null, autoEmployeeId, profileQrPath, history }: Props) {
+export default function ProfileSearchDialog({ site, sites, companyName, directory, directoryMode, directoryReason, employeeCount = 0, onClose, autoEmployeeId, profileQrPath, history, historyFor, tenantId = 'demo-tenant' }: Props) {
   const { T } = useI18n();
   const [employeeId, setEmployeeId] = useState('');
   const [result, setResult] = useState<Employee | null>(null);
@@ -116,8 +125,8 @@ export default function ProfileSearchDialog({ site, sites, companyName, director
       companyName={companyName}
       onBack={() => { setResult(null); setEmployeeId(''); setMessage(null); }}
       onClose={onClose}
-      history={history}
-      privateAccess={privateAccess}
+      tenantId={tenantId}
+      history={historyFor ? historyFor(result.empNo) : history}
       profileQrPath={profileQrPath}
     />;
   }

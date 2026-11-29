@@ -9,7 +9,6 @@ import { useEffect, useMemo, useState } from 'react';
 import ProfileSearchDialog from '@/app/components/ProfileSearchDialog';
 import type { PassportHistory } from '@/app/components/EmployeePassport';
 import type { EmployeeDirectory } from '@/lib/employee-directory';
-import type { PrivateAccessGateway } from '@/lib/private-access';
 import type { Employee, Site } from '@/lib/types';
 
 const DEMO_SITE: Site = { id: '11111111-1111-4111-8111-111111111111', name: 'Jamshedpur Works', region: 'Jharkhand', sosNumber: null };
@@ -77,25 +76,10 @@ export default function PassportPreviewClient() {
     const id = new URLSearchParams(window.location.search).get('emp');
     if (id) { setAutoId(id.toUpperCase()); setOpen(true); }
   }, []);
-  const [demoOtp, setDemoOtp] = useState<string | null>(null);
-
-  const demoGateway = useMemo<PrivateAccessGateway>(() => {
-    let issued: string | null = null;
-    return {
-      async sendOtp() {
-        issued = String(Math.floor(100000 + Math.random() * 900000));
-        setDemoOtp(issued);
-      },
-      async verifyOtp(_mobile, otp) {
-        return issued !== null && otp === issued;
-      }
-    };
-  }, []);
-
   return (
     <div style={{ minHeight: '100dvh', background: '#eef3f9' }}>
       <div role="status" style={{ position: 'fixed', bottom: 12, left: '50%', transform: 'translateX(-50%)', zIndex: 200, background: '#513900', color: '#ffe9b0', borderRadius: 999, padding: '8px 16px', fontSize: 13, fontWeight: 700, boxShadow: '0 6px 18px rgba(0,0,0,.2)', whiteSpace: 'nowrap' }}>
-        DESIGN PREVIEW · sample employee · Emp ID 1001{demoOtp ? ` · demo OTP: ${demoOtp}` : ' · demo OTP will appear here'}
+        DESIGN PREVIEW · sample employee · Emp ID 1001 · private cards open with a PIN you set
       </div>
       {open
         ? <ProfileSearchDialog
@@ -105,7 +89,6 @@ export default function PassportPreviewClient() {
             directory={DEMO_DIRECTORY}
             directoryMode={undefined}
             onClose={() => setOpen(false)}
-            privateAccess={demoGateway}
             autoEmployeeId={autoId}
             profileQrPath="/passport-preview"
             history={DEMO_HISTORY}

@@ -6,11 +6,15 @@ import {
   ArrowDown, ArrowLeft, ArrowRight, Award, BriefcaseBusiness, Building2, CalendarDays,
   CheckCircle2, ChevronRight, ClipboardCheck, Copy, Download, Eye, FileSpreadsheet, Gavel, GraduationCap,
   HeartPulse, IdCard, KeyRound, Lightbulb, Lock, Mail, MapPin, Megaphone, MessageSquare, Phone, Printer,
-  Search, ShieldAlert, ShieldCheck, SlidersHorizontal, Smartphone, TriangleAlert, UserRound, X
+  Search, ShieldAlert, ShieldCheck, SlidersHorizontal, Smartphone, TriangleAlert, UserRound, Wallet, X
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { Employee, Site } from '@/lib/types';
-import { normalizeMobile, validOtpCode, validRegisteredMobile, type PrivateAccessGateway } from '@/lib/private-access';
+import {
+  MAX_PIN_ATTEMPTS, CLEARED_ATTEMPTS, createStoredPin, isValidPinFormat, isLockedOut,
+  lockoutMinutesLeft, pinFormatError, readAttempts, readStoredPin, registerFailedAttempt,
+  saveAttempts, saveStoredPin, verifyPin
+} from '@/lib/passport-pin';
 import { useI18n } from './I18nProvider';
 import './employee-passport.css';
 import { initials } from '@/lib/initials';
@@ -18,6 +22,7 @@ import { initials } from '@/lib/initials';
 type Category =
   | 'nearMiss' | 'hazard' | 'safetyObservation'
   | 'training' | 'rewards'
+  | 'salarySlip'
   | 'feedbackSuggestion' | 'grievanceSpeakUp' | 'consequence';
 /**
  * `tag` carries the sub-type for merged cards (UC / UA / Safe Observation inside Safety
@@ -56,11 +61,18 @@ const CATEGORY: Record<Category, CardConfig> = {
   rewards: { label: 'Rewards Records', caption: 'Recognitions', badge: 'Earned', icon: Award, tone: 'violet', columns: ['Date', 'Title', 'Reason', 'Status'] },
   feedbackSuggestion: { label: 'Feedback & Suggestion', caption: 'Verify by OTP to view', badge: '', icon: MessageSquare, tone: 'teal', columns: ['Date', 'Topic', 'Details', 'Type', 'Status'], tagHeader: 'Type', locked: true },
   grievanceSpeakUp: { label: 'Grievance & Speak Up', caption: 'Verify by OTP to view', badge: '', icon: Megaphone, tone: 'amber', columns: ['Date', 'Subject', 'Details', 'Type', 'Status'], tagHeader: 'Type', locked: true },
-  consequence: { label: 'Consequence Record', caption: 'Warnings & suspensions', badge: '', icon: Gavel, tone: 'red', columns: ['Date', 'Action', 'Reason', 'Status'], locked: true }
+  consequence: { label: 'Consequence Record', caption: 'Warnings & suspensions', badge: '', icon: Gavel, tone: 'red', columns: ['Date', 'Action', 'Reason', 'Status'], locked: true },
+  /**
+   * Salary slip. Kept as its own card rather than a column on another table: a slip is a
+   * monthly document with an amount and a download, not a safety observation row, and mixing
+   * the two would mean every other table carries three empty salary columns.
+   */
+  salarySlip: { label: 'Salary Slip', caption: 'Monthly pay slips', badge: '', icon: Wallet, tone: 'slate', columns: ['Month', 'Gross', 'Deductions', 'Net Pay', 'Status'], locked: true }
 };
 
 const SUMMARY_CARDS: Category[] = [
-  'nearMiss', 'hazard', 'safetyObservation', 'training', 'rewards', 'feedbackSuggestion', 'grievanceSpeakUp', 'consequence'
+  'nearMiss', 'hazard', 'safetyObservation', 'training', 'rewards',
+  'feedbackSuggestion', 'grievanceSpeakUp', 'consequence', 'salarySlip'
 ];
 
 function exportCsv(rows: HistoryRow[], category: Category, employeeNo: string) {
@@ -123,29 +135,31 @@ type DetailRow = {
  * is ever invented, and no fabricated history is drawn when a source is empty.
  */
 /** OTP entry steps for a locked (private) section; reset whenever the dialog closes. */
+/**
+ * A private card needs a PIN, and the first time it is opened the worker sets one.
+ *
+ * `stage: 'set'` is chosen only when no PIN exists on this device for this employee.
+ * After that every open is `stage: 'enter'`. There is no OTP anywhere in this flow.
+ */
 type PrivateUnlock = {
   category: Category;
-  mobile: string;
-  otp: string;
-  stage: 'mobileEntry' | 'otpEntry';
+  stage: 'enter' | 'set';
+  pin: string;
+  /** Confirmation field, used only while setting a PIN. */
+  confirm: string;
   busy: boolean;
   error: string | null;
-  /** Set only after the gateway accepted the OTP — gates opening the records table. */
-  verified: boolean;
 };
 
-export default function EmployeePassport({ employee, site, companyName, onBack, onClose, history = {}, privateAccess = null, profileQrPath = '/' }: {
+export default function EmployeePassport({ employee, tenantId = 'demo-tenant', site, companyName, onBack, onClose, history = {}, profileQrPath = '/' }: {
   employee: Employee;
   site: Site | null;
   companyName?: string | null;
   onBack: () => void;
   onClose: () => void;
   history?: PassportHistory;
-  /**
-   * Server-backed OTP service for private sections. Absent (null) means the private
-   * cards fail closed: the unlock dialog opens but cannot send an OTP.
-   */
-  privateAccess?: PrivateAccessGateway | null;
+  /** Tenant that owns the PIN entry; a PIN never unlocks another tenant's employee. */
+  tenantId?: string;
   /**
    * Path the footer QR points to (on this app's origin) followed by ?emp=<Employee ID>.
    * Default '/' keeps the URL identical to the home page; the design-preview route passes
@@ -239,53 +253,73 @@ export default function EmployeePassport({ employee, site, companyName, onBack, 
   }
 
   /**
-   * Locked cards never open directly: the employee first proves the registered mobile
-   * by OTP. Records open only after the gateway confirms, and reveal whatever exists —
-   * an empty table honestly shows "no records" rather than implying an error.
+   * Locked cards never open directly. The first time, the worker sets a 4–6 digit PIN; after
+   * that the same PIN opens the card. There is no SMS and no OTP anywhere in this flow.
+   *
+   * A PIN the worker chooses is a secret; a date of birth is not — colleagues celebrate it and
+   * HR forms print it. That is the whole reason this is a PIN and not a "security question".
    */
   function requestPrivateSection(category: Category) {
-    setUnlock({ category, mobile: '', otp: '', stage: 'mobileEntry', busy: false, error: null, verified: false });
+    const exists = Boolean(readStoredPin(tenantId, employee.empNo));
+    setUnlock({ category, stage: exists ? 'enter' : 'set', pin: '', confirm: '', busy: false, error: null });
   }
 
-  async function sendOtp() {
+  /** Set the PIN for the first time. Both fields must match and pass the format check. */
+  async function setPin() {
     if (!unlock || unlock.busy) return;
-    const mobile = normalizeMobile(unlock.mobile);
-    if (!validRegisteredMobile(unlock.mobile)) {
-      setUnlock({ ...unlock, error: 'Enter the 10-digit mobile number registered with the company.' });
-      return;
-    }
-    if (!privateAccess) {
-      setUnlock({ ...unlock, error: 'OTP is not connected on this portal yet. Ask the safety team for your records.' });
+    const formatError = pinFormatError(unlock.pin);
+    if (formatError) { setUnlock({ ...unlock, error: formatError }); return; }
+    if (unlock.pin !== unlock.confirm) {
+      setUnlock({ ...unlock, error: 'The two PINs do not match.' });
       return;
     }
     setUnlock({ ...unlock, busy: true, error: null });
-    try {
-      await privateAccess.sendOtp(mobile);
-      setUnlock((current) => current && { ...current, mobile, busy: false, stage: 'otpEntry', otp: '' });
-    } catch {
-      setUnlock((current) => current && { ...current, busy: false, error: 'Could not send an OTP to this number. Check the registered number and try again.' });
+    const stored = await createStoredPin(unlock.pin);
+    if (!stored || !saveStoredPin(tenantId, employee.empNo, stored)) {
+      setUnlock((current) => current && {
+        ...current, busy: false,
+        error: 'This device cannot store a PIN securely (private mode or storage disabled). Your record stays locked.'
+      });
+      return;
     }
+    // The PIN is now the local verifier for this employee; attempts start clean.
+    saveAttempts(tenantId, employee.empNo, CLEARED_ATTEMPTS);
+    const { category } = unlock;
+    setUnlock(null);
+    setToast('PIN set. Use it next time to open your private records.');
+    openHistory(category);
   }
 
-  async function verifyOtp() {
-    if (!unlock || unlock.busy || !privateAccess) return;
-    if (!validOtpCode(unlock.otp)) {
-      setUnlock((current) => current && { ...current, error: 'Enter the 6-digit OTP sent to your mobile.' });
+  /** Check a PIN, honouring the lockout and the failed-attempt counter. */
+  async function enterPin() {
+    if (!unlock || unlock.busy) return;
+    const attempts = readAttempts(tenantId, employee.empNo);
+    if (isLockedOut(attempts)) {
+      const minutes = lockoutMinutesLeft(attempts);
+      setUnlock({ ...unlock, error: `Too many wrong PINs. Try again in ${minutes} minute${minutes === 1 ? '' : 's'}.` });
       return;
     }
-    const { mobile, otp, category } = unlock;
-    setUnlock((current) => current && { ...current, busy: true, error: null });
-    let ok = false;
-    try {
-      ok = await privateAccess.verifyOtp(mobile, otp.trim());
-    } catch {
-      setUnlock((current) => current && { ...current, busy: false, error: 'Verification failed. Try again in a moment.' });
+    if (!isValidPinFormat(unlock.pin)) {
+      setUnlock({ ...unlock, error: pinFormatError(unlock.pin) ?? 'Enter your PIN.' });
       return;
     }
+    setUnlock({ ...unlock, busy: true, error: null });
+    const stored = readStoredPin(tenantId, employee.empNo);
+    const ok = await verifyPin(unlock.pin, stored);
     if (!ok) {
-      setUnlock((current) => current && { ...current, busy: false, otp: '', error: 'Incorrect or expired OTP. Check the SMS and try again.' });
+      const next = registerFailedAttempt(readAttempts(tenantId, employee.empNo));
+      saveAttempts(tenantId, employee.empNo, next);
+      const left = MAX_PIN_ATTEMPTS - next.failed;
+      setUnlock((current) => current && {
+        ...current, busy: false, pin: '',
+        error: next.failed === 0
+          ? `Too many wrong PINs. Locked for ${lockoutMinutesLeft(next)} minutes.`
+          : `Wrong PIN. ${Math.max(left, 0)} attempt${left === 1 ? '' : 's'} left.`
+      });
       return;
     }
+    saveAttempts(tenantId, employee.empNo, CLEARED_ATTEMPTS);
+    const { category } = unlock;
     setUnlock(null);
     openHistory(category);
   }
@@ -492,64 +526,78 @@ export default function EmployeePassport({ employee, site, companyName, onBack, 
         <header className="pp-private-head">
           <span className="pp-private-icon"><KeyRound size={18} aria-hidden="true" /></span>
           <div className="pp-private-head-copy">
-            <span className="pp-private-eyebrow">PRIVATE SECTION · {CATEGORY[unlock.category].label}</span>
-            <h2 id="pp-private-title">{unlock.stage === 'mobileEntry' ? T('Verify your mobile number') : T('Enter the OTP')}</h2>
+            <span className="pp-private-eyebrow">PRIVATE SECTION · {T(CATEGORY[unlock.category].label)}</span>
+            <h2 id="pp-private-title">{unlock.stage === 'set' ? T('Set a PIN to protect your records') : T('Enter your PIN')}</h2>
           </div>
           <button type="button" className="pp-private-close" onClick={() => setUnlock(null)} aria-label={T('Close verification')}><X size={18} /></button>
         </header>
         <p className="pp-private-lead">
-          {unlock.stage === 'mobileEntry'
-            ? `${CATEGORY[unlock.category].label} records are private. Enter the mobile number registered with ${employer} to receive an OTP on SMS.`
-            : `An OTP was sent to +91 ••••••${unlock.mobile.slice(-4)}. Enter it to view your ${CATEGORY[unlock.category].label} records, if any.`}
+          {unlock.stage === 'set'
+            ? T('{name} records are private. Choose a 4–6 digit PIN. Only you will know it — there is no SMS and no OTP.', { name: T(CATEGORY[unlock.category].label) })
+            : T('Enter the PIN you chose to open your {name} records.', { name: T(CATEGORY[unlock.category].label) })}
         </p>
-        {unlock.stage === 'mobileEntry' ? (
+
+        {unlock.stage === 'set' ? (
           <>
             <label className="pp-private-label">
-              <span>{T('Registered mobile number')}</span>
+              <span>{T('New PIN')}</span>
               <span className="pp-private-input-row">
-                <Smartphone size={17} aria-hidden="true" />
+                <KeyRound size={17} aria-hidden="true" />
                 <input
-                  className="pp-private-input"
+                  className="pp-private-input pp-private-otp"
                   inputMode="numeric"
-                  autoComplete="tel-national"
-                  maxLength={14}
-                  value={unlock.mobile}
-                  onChange={(event) => setUnlock({ ...unlock, mobile: event.target.value.replace(/[^\d+\s]/g, ''), error: null })}
-                  placeholder="e.g. 98765 43210"
-                  aria-label="Registered mobile number"
+                  autoComplete="new-password"
+                  type="password"
+                  maxLength={6}
+                  value={unlock.pin}
+                  onChange={(event) => setUnlock({ ...unlock, pin: event.target.value.replace(/\D/g, ''), error: null })}
+                  placeholder="••••"
+                  aria-label={T('New PIN')}
+                  autoFocus
                 />
               </span>
             </label>
-            {!privateAccess && <p className="pp-private-unavailable" role="status"><Lock size={13} aria-hidden="true" /> OTP verification needs the server SMS service, which is not connected to this portal yet.</p>}
-          </>
-        ) : (
-          <>
             <label className="pp-private-label">
-              <span>6-digit OTP</span>
+              <span>{T('Confirm PIN')}</span>
               <input
                 className="pp-private-input pp-private-otp"
                 inputMode="numeric"
-                autoComplete="one-time-code"
+                autoComplete="new-password"
+                type="password"
                 maxLength={6}
-                value={unlock.otp}
-                onChange={(event) => setUnlock({ ...unlock, otp: event.target.value.replace(/\D/g, ''), error: null })}
-                placeholder="••••••"
-                aria-label="One-time password"
-                autoFocus
+                value={unlock.confirm}
+                onChange={(event) => setUnlock({ ...unlock, confirm: event.target.value.replace(/\D/g, ''), error: null })}
+                placeholder="••••"
+                aria-label={T('Confirm PIN')}
               />
             </label>
-            <button type="button" className="pp-private-link" onClick={() => setUnlock({ ...unlock, stage: 'mobileEntry', otp: '', error: null })}>Wrong number? Change it</button>
+            <p className="pp-private-unavailable" role="status"><Lock size={13} aria-hidden="true" /> {T('A PIN is not a date of birth: nobody else at the site can guess it. Keep it to yourself — the safety team cannot see it either.')}</p>
           </>
+        ) : (
+          <label className="pp-private-label">
+            <span>{T('PIN')}</span>
+            <input
+              className="pp-private-input pp-private-otp"
+              inputMode="numeric"
+              autoComplete="current-password"
+              type="password"
+              maxLength={6}
+              value={unlock.pin}
+              onChange={(event) => setUnlock({ ...unlock, pin: event.target.value.replace(/\D/g, ''), error: null })}
+              placeholder="••••"
+              aria-label={T('PIN')}
+              autoFocus
+            />
+          </label>
         )}
+
         {unlock.error && <p className="pp-private-error" role="alert">{unlock.error}</p>}
         <div className="pp-private-actions">
-          {unlock.stage === 'mobileEntry'
-            ? <button type="button" className="pp-private-primary" disabled={unlock.busy || !privateAccess} onClick={() => void sendOtp()}><Smartphone size={16} aria-hidden="true" /> {unlock.busy ? T('Sending OTP…') : T('Send OTP')}</button>
-            : <>
-                <button type="button" className="pp-private-primary" disabled={unlock.busy || unlock.otp.length !== 6} onClick={() => void verifyOtp()}><KeyRound size={16} aria-hidden="true" /> {unlock.busy ? T('Verifying…') : T('Verify & open {name}', { name: CATEGORY[unlock.category].label })}</button>
-                <button type="button" className="pp-private-link" disabled={unlock.busy} onClick={() => void sendOtp()}>{T('Resend OTP')}</button>
-              </>}
+          {unlock.stage === 'set'
+            ? <button type="button" className="pp-private-primary" disabled={unlock.busy || unlock.pin.length < 4 || unlock.confirm.length < 4} onClick={() => void setPin()}><KeyRound size={16} aria-hidden="true" /> {unlock.busy ? T('Saving…') : T('Save PIN & open')}</button>
+            : <button type="button" className="pp-private-primary" disabled={unlock.busy || unlock.pin.length < 4} onClick={() => void enterPin()}><KeyRound size={16} aria-hidden="true" /> {unlock.busy ? T('Checking…') : T('Unlock {name}', { name: T(CATEGORY[unlock.category].label) })}</button>}
         </div>
+        <p className="pp-private-footnote">{T('Forgot your PIN? Ask the safety team to reset it from the admin console.')}</p>
       </div>
     </div>}
 
