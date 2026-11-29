@@ -53,6 +53,44 @@ const DEMO_HISTORY: PassportHistory = {
     { date: '20 Oct 2026', isoDate: '2026-10-20T00:00:00Z', title: 'Canteen timing', detail: 'Late shift misses hot meals', tag: 'Grievance', status: 'In Progress' },
     { date: '30 Oct 2026', isoDate: '2026-10-30T00:00:00Z', title: 'Contractor shortcut', detail: 'Reported ladder misuse, fixed same day', tag: 'Speak Up', status: 'Closed' }
   ],
+  salarySlip: [
+    { date: 'November 2026', isoDate: '2026-11-30T00:00:00Z', title: 'November 2026', detail: '₹28,811 · 26 days', status: 'Paid', tag: 'PDF',
+      slip: {
+        daysWorked: 26, netPay: 28811, paidOn: '30 Nov 2026',
+        earnings: [
+          { head: 'Basic', amount: 20000 }, { head: 'HRA', amount: 8000 },
+          { head: 'Overtime', amount: 2250 }, { head: 'Shift allowance', amount: 1600 }
+        ],
+        deductionLines: [
+          { head: 'Provident Fund', amount: 2400 }, { head: 'ESI', amount: 239 },
+          { head: 'Professional Tax', amount: 200 }, { head: 'Canteen', amount: 300 }
+        ]
+      } },
+    { date: 'October 2026', isoDate: '2026-10-31T00:00:00Z', title: 'October 2026', detail: '₹28,011 · 25 days', status: 'Paid', tag: 'PDF',
+      slip: {
+        daysWorked: 25, netPay: 28011, paidOn: '31 Oct 2026',
+        earnings: [
+          { head: 'Basic', amount: 20000 }, { head: 'HRA', amount: 8000 },
+          { head: 'Overtime', amount: 1780 }, { head: 'Shift allowance', amount: 1600 }
+        ],
+        deductionLines: [
+          { head: 'Provident Fund', amount: 2400 }, { head: 'ESI', amount: 239 },
+          { head: 'Professional Tax', amount: 200 }, { head: 'Canteen', amount: 300 }
+        ]
+      } },
+    { date: 'September 2026', isoDate: '2026-09-30T00:00:00Z', title: 'September 2026', detail: '₹28,131 · 26 days', status: 'Paid', tag: 'PDF',
+      slip: {
+        daysWorked: 26, netPay: 28131, paidOn: '30 Sep 2026',
+        earnings: [
+          { head: 'Basic', amount: 20000 }, { head: 'HRA', amount: 8000 },
+          { head: 'Overtime', amount: 1900 }, { head: 'Shift allowance', amount: 1600 }
+        ],
+        deductionLines: [
+          { head: 'Provident Fund', amount: 2400 }, { head: 'ESI', amount: 239 },
+          { head: 'Professional Tax', amount: 200 }, { head: 'Canteen', amount: 300 }
+        ]
+      } }
+  ],
   consequence: [
     { date: '14 Aug 2026', isoDate: '2026-08-14T00:00:00Z', title: 'Written warning', detail: 'Helmet not worn at bay 4', status: 'Issued' },
     { date: '02 Mar 2026', isoDate: '2026-03-02T00:00:00Z', title: '1-day suspension', detail: 'Repeat PPE violation', status: 'Served' }

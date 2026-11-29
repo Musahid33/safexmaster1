@@ -14,6 +14,7 @@ import type { Employee, Site, SiteDepartment } from './types';
 import type { RecognitionGalleryItem } from '@/app/components/RewardCarousel';
 import type { LoggedReport } from '@/app/components/LoggedReports';
 import type { VaultDocument } from '@/app/components/DocumentVault';
+import type { SalarySlip } from './salary-slip';
 
 export const DEMO_SITE_ID = 'demo-wbd';
 /**
@@ -240,13 +241,79 @@ export const DEMO_REPORTS: LoggedReport[] = [
  * access", which looked broken rather than empty. These are per-employee rows keyed by
  * employee number; the salary slip is the last entry and is behind the same PIN as the other
  * private cards.
+ *
+ * Salaries are built by `demoSlip` instead of being typed out: net pay is derived from the
+ * lines, so a payslip can never print a total that does not match its own arithmetic.
  */
+
+const PDF_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** "2026-11-30" -> "30 Nov 2026", the way a payslip prints a payment date. */
+function paidOnLabel(isoDate: string): string {
+  const [year, month, day] = isoDate.split('-');
+  return `${Number(day)} ${PDF_MONTHS[Number(month) - 1]} ${year}`;
+}
+
+/**
+ * Statutory deductions are derived, not typed: PF is 12% of basic and ESI is 0.75% of gross,
+ * so editing a salary head cannot leave a payslip whose deductions no longer add up.
+ */
+function demoDeductions(basic: number, gross: number, canteen: number) {
+  return [
+    { head: 'Provident Fund', amount: Math.round(basic * 0.12) },
+    { head: 'ESI', amount: Math.round(gross * 0.0075) },
+    { head: 'Professional Tax', amount: 200 },
+    { head: 'Canteen', amount: canteen }
+  ];
+}
+
+/**
+ * One payslip row plus the structured slip behind it.
+ *
+ * `basic`/`hra` are fixed by the salary structure; only overtime and shift allowance move
+ * month to month, which is how a real payslip behaves. The table detail is generated from
+ * the same numbers, so the list and the PDF can never disagree.
+ */
+function demoSlip(month: string, isoDate: string, daysWorked: number, basic: number, hra: number, overtime: number, shift: number, canteen: number) {
+  const earnings = [
+    { head: 'Basic', amount: basic },
+    { head: 'HRA', amount: hra },
+    { head: 'Overtime', amount: overtime },
+    { head: 'Shift allowance', amount: shift }
+  ];
+  const gross = earnings.reduce((total, line) => total + line.amount, 0);
+  const deductionLines = demoDeductions(basic, gross, canteen);
+  const netPay = gross - deductionLines.reduce((total, line) => total + line.amount, 0);
+  return {
+    date: month, isoDate, title: month,
+    detail: `₹${new Intl.NumberFormat('en-IN').format(netPay)} · ${daysWorked} days`,
+    status: 'Paid', tag: 'PDF',
+    slip: { daysWorked, netPay, paidOn: paidOnLabel(isoDate), earnings, deductionLines }
+  };
+}
+
+const DEMO_3001_SALARY = [
+  demoSlip('November 2026', '2026-11-30', 26, 20000, 8000, 2250, 1600, 300),
+  demoSlip('October 2026', '2026-10-31', 25, 20000, 8000, 1780, 1600, 300),
+  demoSlip('September 2026', '2026-09-30', 26, 20000, 8000, 1900, 1600, 300),
+  demoSlip('August 2026', '2026-08-31', 24, 20000, 8000, 1440, 1400, 300),
+  demoSlip('July 2026', '2026-07-31', 23, 20000, 8000, 780, 1400, 300),
+  demoSlip('June 2026', '2026-06-30', 25, 20000, 8000, 1120, 1400, 300)
+];
+
+/** A new joiner: only two slips, so the month list has to cope with fewer than six. */
+const DEMO_3002_SALARY = [
+  demoSlip('November 2026', '2026-11-30', 26, 24000, 9600, 900, 1700, 300),
+  demoSlip('October 2026', '2026-10-31', 25, 24000, 9600, 600, 1700, 300)
+];
+
 export const DEMO_PASSPORT_HISTORY: Record<string, {
   nearMiss: { date: string; isoDate: string; title: string; detail: string; severity: string; status: string }[];
   hazard: { date: string; isoDate: string; title: string; detail: string; severity: string; status: string }[];
   training: { date: string; isoDate: string; title: string; detail: string; status: string }[];
   rewards: { date: string; isoDate: string; title: string; detail: string; status: string }[];
-  salarySlip: { date: string; isoDate: string; title: string; detail: string; status: string; tag?: string }[];
+  /** `slip` is the structured payslip the PDF is rendered from; the row text is the table view. */
+  salarySlip: { date: string; isoDate: string; title: string; detail: string; status: string; tag?: string; slip?: SalarySlip }[];
 }> = {
   'DEMO-3001': {
     nearMiss: [
@@ -263,11 +330,7 @@ export const DEMO_PASSPORT_HISTORY: Record<string, {
     rewards: [
       { date: '30 Oct 2026', isoDate: '2026-10-30', title: 'Safety Champion of the Month', detail: 'Reported 5 hazards in October', status: 'Earned' }
     ],
-    salarySlip: [
-      { date: 'November 2026', isoDate: '2026-11-30', title: 'November 2026', detail: 'Net pay ₹28,450 · 26 days', status: 'Paid', tag: 'PDF' },
-      { date: 'October 2026', isoDate: '2026-10-31', title: 'October 2026', detail: 'Net pay ₹27,980 · 25 days', status: 'Paid', tag: 'PDF' },
-      { date: 'September 2026', isoDate: '2026-09-30', title: 'September 2026', detail: 'Net pay ₹28,100 · 26 days', status: 'Paid', tag: 'PDF' }
-    ]
+    salarySlip: DEMO_3001_SALARY
   },
   'DEMO-3002': {
     nearMiss: [],
@@ -280,9 +343,6 @@ export const DEMO_PASSPORT_HISTORY: Record<string, {
     rewards: [
       { date: '30 Oct 2026', isoDate: '2026-10-30', title: 'Recognition — quick isolation', detail: 'Isolated a live panel before contact', status: 'Earned' }
     ],
-    salarySlip: [
-      { date: 'November 2026', isoDate: '2026-11-30', title: 'November 2026', detail: 'Net pay ₹31,200 · 26 days', status: 'Paid', tag: 'PDF' },
-      { date: 'October 2026', isoDate: '2026-10-31', title: 'October 2026', detail: 'Net pay ₹30,850 · 25 days', status: 'Paid', tag: 'PDF' }
-    ]
+    salarySlip: DEMO_3002_SALARY
   }
 };

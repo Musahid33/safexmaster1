@@ -15,6 +15,8 @@ import {
   lockoutMinutesLeft, pinFormatError, readAttempts, readStoredPin, registerFailedAttempt,
   saveAttempts, saveStoredPin, verifyPin
 } from '@/lib/passport-pin';
+import SalarySlipDialog from './SalarySlipDialog';
+import type { SalarySlip } from '@/lib/salary-slip';
 import { useI18n } from './I18nProvider';
 import './employee-passport.css';
 import { initials } from '@/lib/initials';
@@ -28,7 +30,15 @@ type Category =
  * `tag` carries the sub-type for merged cards (UC / UA / Safe Observation inside Safety
  * Observation; Feedback vs Suggestion; Grievance vs Speak Up) so one table holds them all.
  */
-type HistoryRow = { id?: string; date: string; isoDate?: string; title: string; detail: string; status: string; severity?: string; tag?: string };
+type HistoryRow = {
+  id?: string; date: string; isoDate?: string; title: string; detail: string; status: string;
+  severity?: string; tag?: string;
+  /**
+   * Structured payslip behind a Salary Slip row. Only salary rows carry it: the PDF and the
+   * slip screen read their figures from here, never from the sentence in `detail`.
+   */
+  slip?: SalarySlip;
+};
 export type PassportHistory = Partial<Record<Category, HistoryRow[]>>;
 
 type CardConfig = {
@@ -43,7 +53,7 @@ type CardConfig = {
   tagHeader?: string;
   /**
    * Locked sections never show counts in public search. They open only after the
-   * employee verifies the registered mobile number with a server-issued OTP.
+   * employee enters the PIN they set on this device.
    */
   locked?: boolean;
 };
@@ -59,15 +69,20 @@ const CATEGORY: Record<Category, CardConfig> = {
   safetyObservation: { label: 'Safety Observation (UC/UA)', caption: 'UC · UA · Safe observations', badge: 'Logged', icon: Eye, tone: 'blue', columns: ['Date', 'Location', 'Observation', 'Type', 'Severity', 'Status'], severity: true, tagHeader: 'Type' },
   training: { label: 'Training Records', caption: 'Sessions attended', badge: 'Completed', icon: GraduationCap, tone: 'sky', columns: ['Date', 'Training', 'Duration', 'Status'] },
   rewards: { label: 'Rewards Records', caption: 'Recognitions', badge: 'Earned', icon: Award, tone: 'violet', columns: ['Date', 'Title', 'Reason', 'Status'] },
-  feedbackSuggestion: { label: 'Feedback & Suggestion', caption: 'Verify by OTP to view', badge: '', icon: MessageSquare, tone: 'teal', columns: ['Date', 'Topic', 'Details', 'Type', 'Status'], tagHeader: 'Type', locked: true },
-  grievanceSpeakUp: { label: 'Grievance & Speak Up', caption: 'Verify by OTP to view', badge: '', icon: Megaphone, tone: 'amber', columns: ['Date', 'Subject', 'Details', 'Type', 'Status'], tagHeader: 'Type', locked: true },
+  feedbackSuggestion: { label: 'Feedback & Suggestion', caption: 'Enter your PIN to view', badge: '', icon: MessageSquare, tone: 'teal', columns: ['Date', 'Topic', 'Details', 'Type', 'Status'], tagHeader: 'Type', locked: true },
+  grievanceSpeakUp: { label: 'Grievance & Speak Up', caption: 'Enter your PIN to view', badge: '', icon: Megaphone, tone: 'amber', columns: ['Date', 'Subject', 'Details', 'Type', 'Status'], tagHeader: 'Type', locked: true },
   consequence: { label: 'Consequence Record', caption: 'Warnings & suspensions', badge: '', icon: Gavel, tone: 'red', columns: ['Date', 'Action', 'Reason', 'Status'], locked: true },
   /**
    * Salary slip. Kept as its own card rather than a column on another table: a slip is a
    * monthly document with an amount and a download, not a safety observation row, and mixing
    * the two would mean every other table carries three empty salary columns.
    */
-  salarySlip: { label: 'Salary Slip', caption: 'Monthly pay slips', badge: '', icon: Wallet, tone: 'slate', columns: ['Month', 'Gross', 'Deductions', 'Net Pay', 'Status'], locked: true }
+  salarySlip: {
+    label: 'Salary Slip', caption: 'Monthly pay slips', badge: '', icon: Wallet, tone: 'slate',
+    // Rendered by SalarySlipDialog, which shows a full slip per month and a PDF per slip.
+    // These columns only describe the fallback table for rows that carry no structured slip.
+    columns: ['Month', 'Gross', 'Deductions', 'Net Pay', 'Status'], locked: true
+  }
 };
 
 const SUMMARY_CARDS: Category[] = [
@@ -134,7 +149,6 @@ type DetailRow = {
  * (photo, email, joining date, pass validity). No sample employee, photo or record count
  * is ever invented, and no fabricated history is drawn when a source is empty.
  */
-/** OTP entry steps for a locked (private) section; reset whenever the dialog closes. */
 /**
  * A private card needs a PIN, and the first time it is opened the worker sets one.
  *
@@ -180,6 +194,8 @@ export default function EmployeePassport({ employee, tenantId = 'demo-tenant', s
   const [generatedAt] = useState(() => new Date());
   const [qrUrl, setQrUrl] = useState('');
   const [unlock, setUnlock] = useState<PrivateUnlock | null>(null);
+  // Salary Slip gets its own screen: month picker plus a PDF per month, not a flat table.
+  const [salaryOpen, setSalaryOpen] = useState(false);
 
   // The QR holds a URL on the home page (no extra route like /safety-passport): a scan
   // lands on {origin}/?emp=… and the app auto-opens THIS employee's profile, no typing.
@@ -191,12 +207,13 @@ export default function EmployeePassport({ employee, tenantId = 'demo-tenant', s
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       if (unlock) setUnlock(null);
+      else if (salaryOpen) setSalaryOpen(false);
       else if (activeCategory) setActiveCategory(null);
       else onClose();
     };
     window.addEventListener('keydown', closeOnEscape);
     return () => window.removeEventListener('keydown', closeOnEscape);
-  }, [unlock, activeCategory, onClose]);
+  }, [unlock, salaryOpen, activeCategory, onClose]);
   useEffect(() => {
     if (!toast) return;
     const timer = window.setTimeout(() => setToast(''), 2600);
@@ -249,6 +266,7 @@ export default function EmployeePassport({ employee, tenantId = 'demo-tenant', s
 
   function openHistory(category: Category) {
     setSearch(''); setFilter('All statuses'); setSort('Newest first'); setPage(0);
+    if (category === 'salarySlip') { setSalaryOpen(true); return; }
     setActiveCategory(category);
   }
 
@@ -447,17 +465,17 @@ export default function EmployeePassport({ employee, tenantId = 'demo-tenant', s
                       const config = CATEGORY[category];
                       const Icon = config.icon;
                       // A locked category is privacy-protected: records may exist, but the
-                      // passport shows no count; the card opens an OTP gate, not the table.
+                      // passport shows no count; the card opens the PIN gate, not the table.
                       const rows = config.locked ? undefined : history[category];
                       return config.locked
-                        ? <button key={category} type="button" className={`pp-kpi ${config.tone} is-locked`} onClick={() => requestPrivateSection(category)} aria-haspopup="dialog" aria-label={`${config.label} · private — verify your registered mobile by OTP to view`}>
+                        ? <button key={category} type="button" className={`pp-kpi ${config.tone} is-locked`} onClick={() => requestPrivateSection(category)} aria-haspopup="dialog" aria-label={T('{name} · private — enter your PIN to view', { name: config.label })}>
                           <span className="pp-kpi-top">
                             <span className="pp-kpi-icon"><Icon size={15} /></span>
                             <span className="pp-kpi-badge"><Lock size={10} aria-hidden="true" /></span>
                           </span>
                           <span className="pp-kpi-value">🔒</span>
                           <span className="pp-kpi-label">{config.label}</span>
-                          <span className="pp-kpi-caption">{T('Tap to verify & view')}</span>
+                          <span className="pp-kpi-caption">{T('Tap to open with your PIN')}</span>
                         </button>
                         : <button key={category} type="button" className={`pp-kpi ${config.tone}`} onClick={() => openHistory(category)} aria-label={T('Open {name} records', { name: config.label })}>
                           <span className="pp-kpi-top">
@@ -470,7 +488,7 @@ export default function EmployeePassport({ employee, tenantId = 'demo-tenant', s
                         </button>;
                     })}
                   </div>
-                  <p className="pp-note"><Lock size={14} /> {T('Feedback & Suggestion, Grievance & Speak Up and the Consequence Record are private: they open only after OTP verification on your registered mobile number. Other record counts are personal performance data — public search shows none.')}, Grievance &amp; Speak Up and the Consequence Record are private: they open only after OTP verification on your registered mobile number. Other record counts are personal performance data — public search shows none.</p>
+                  <p className="pp-note"><Lock size={14} /> {T('Feedback & Suggestion, Grievance & Speak Up, the Consequence Record and your Salary Slip are private: they open only with the PIN you set on this device. Other record counts are personal performance data — public search shows none.')}</p>
                 </section>
               </div>
 
@@ -600,6 +618,17 @@ export default function EmployeePassport({ employee, tenantId = 'demo-tenant', s
         <p className="pp-private-footnote">{T('Forgot your PIN? Ask the safety team to reset it from the admin console.')}</p>
       </div>
     </div>}
+
+    {salaryOpen && <SalarySlipDialog
+      rows={history.salarySlip ?? []}
+      employeeName={employee.name}
+      employeeNo={employee.empNo}
+      designation={employee.designation || '—'}
+      department={employee.department || '—'}
+      companyName={employer}
+      siteName={site?.name ?? 'Site not selected'}
+      onClose={() => setSalaryOpen(false)}
+    />}
 
     {activeCategory && active && <div className="passport-record-overlay" role="dialog" aria-modal="true" aria-labelledby="passport-record-title">
       <div className="passport-record-dialog">
