@@ -1,3 +1,4 @@
+import { GlobalExpiryAlerts } from '@/app/company-admin/components/GlobalExpiryAlerts';
 import { SupportPage } from '@/app/company-admin/components/SupportPage';
 import { InjuryFreeDays } from '@/app/company-admin/components/InjuryFreeDays';
 import { notFound } from 'next/navigation';
@@ -22,6 +23,7 @@ export default async function CompanyPreviewSection({ params }: { params: Promis
   if (!page) notFound();
   let content: React.ReactNode;
   switch (section) {
+    case 'global-expiry-alerts': content = <GlobalExpiryAlerts rows={[]} locations={[]} preview />; break;
     case 'dashboard': content = <DashboardPage data={null} selectedLocation="all" preview />; break;
     case 'employees': case 'employee-passport': content = <EmployeeManagement directory={null} passportView={section === 'employee-passport'} />; break;
     case 'safety-management': case 'all-safety-reports': case 'near-miss': case 'hazard': case 'safety-observation': case 'reports': case 'feedback-suggestions': case 'grievances-speak-up':

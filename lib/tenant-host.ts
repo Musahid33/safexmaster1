@@ -4,7 +4,7 @@
  * acme.localhost -> "acme" (local development)
  * Apex domain, reserved subdomains, IPs and unknown hosts -> null.
  */
-const RESERVED = new Set(['www', 'app', 'api', 'admin', 'mail', 'support', 'portal']);
+const RESERVED = new Set(['www', 'app', 'api', 'admin', 'superadmin', 'mail', 'support', 'portal']);
 
 const SLUG_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
@@ -28,4 +28,9 @@ export function companyFromHost(host: string | null | undefined, baseDomain?: st
     return validSubdomain(sub) ? sub : null;
   }
   return null;
+}
+
+/** The dedicated platform host is not a company tenant. */
+export function isSuperAdminHost(host: string | null | undefined): boolean {
+  return (host ?? '').split(':')[0].trim().toLowerCase() === 'superadmin.safex.cc.us';
 }

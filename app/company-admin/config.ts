@@ -32,6 +32,7 @@ export const companyPages: CompanyAdminPage[] = [
   { slug: 'rewards', title: 'Reward & Recognition Gallery', description: 'View recognition across your company locations.', group: 'REWARD & RECOGNITION', icon: Award, kind: 'list', action: 'Add Reward', columns: ['Recognition', 'Recipient', 'Location', 'Date', 'Status'] },
   { slug: 'circulars', title: 'Circulars & Notices', description: 'View updates shared with your workforce.', group: 'COMMUNICATIONS', icon: Megaphone, kind: 'list', action: 'Publish Circular', columns: ['Title', 'Type', 'Location', 'Published', 'Status'] },
   { slug: 'events', title: 'Events', description: 'View company events and safety activities.', group: 'COMMUNICATIONS', icon: CalendarDays, kind: 'list', action: 'Add Event', columns: ['Event', 'Location', 'Date', 'Status'] },
+  { slug: 'global-expiry-alerts', title: 'Global Expiry Alert System', description: 'Track document, vehicle and equipment expiry dates.', group: 'SAFETY MANAGEMENT', icon: Bell, kind: 'list' },
   { slug: 'safety-alerts', title: 'Safety Alerts', description: 'View safety alerts for your workforce.', group: 'COMMUNICATIONS', icon: ShieldAlert, kind: 'list' },
   { slug: 'daily-dm', title: 'Daily DM', description: 'Daily DM workspace.', group: 'DAILY DM', icon: CalendarDays, kind: 'list' },
   { slug: 'analytics', title: 'Reports & Analytics', description: 'Explore reports and activity across your company workspace.', group: 'INSIGHTS', icon: ChartNoAxesCombined, kind: 'list', action: 'Export', columns: ['Report', 'Location', 'Period', 'Status'] },

@@ -8,6 +8,10 @@ const dateFormat = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'sh
 
 export default async function SuperAdminDashboard() {
   const [stats, companies, admin] = await Promise.all([loadPlatformStats(), loadCompanies(), requireSuperAdminAccess()]);
+  return <SuperAdminDashboardView stats={stats} companies={companies} adminName={admin.name} />;
+}
+
+export function SuperAdminDashboardView({ stats, companies, adminName }: { stats: import('@/lib/server/super-admin-data').PlatformStats | null; companies: import('@/lib/server/super-admin-data').CompanyRow[] | null; adminName: string }) {
   const plans = ['trial', 'starter', 'pro', 'enterprise'].map(plan => ({ name: plan, count: companies?.filter(c => c.plan === plan).length ?? 0 }));
   const cards = [
     { label: 'Total companies', value: stats?.companies, sub: 'Company workspaces', icon: Building2 },
@@ -16,7 +20,7 @@ export default async function SuperAdminDashboard() {
     { label: 'Safety reports', value: stats?.totalReports, sub: 'Platform-wide', icon: FileWarning },
   ];
   return <div className="sa-dashboard">
-    <div className="sa-dashboard-head"><div><div className="sa-breadcrumb">OVERVIEW <span>/</span> DASHBOARD</div><h1>Welcome, {admin.name}</h1><p>Your platform, all in one place.</p></div><Link className="sa-primary-link" href="/super-admin/onboarding"><Plus size={17} /> Create company</Link></div>
+    <div className="sa-dashboard-head"><div><div className="sa-breadcrumb">OVERVIEW <span>/</span> DASHBOARD</div><h1>Welcome, {adminName}</h1><p>Your platform, all in one place.</p></div><Link className="sa-primary-link" href="/super-admin/onboarding"><Plus size={17} /> Create company</Link></div>
     {!stats && <div className="sa-data-alert" role="status">Platform statistics are temporarily unavailable. Please check your database connection.</div>}
     <div className="sa-metric-grid">{cards.map(({label, value, sub, icon: Icon}, i) => <div className="sa-metric" key={label}><div className={`sa-metric-icon sa-tone-${i}`}><Icon size={19} /></div><span>{label}</span><strong>{value?.toLocaleString('en-IN') ?? '—'}</strong><small>{sub}</small></div>)}</div>
     <div className="sa-dashboard-grid">

@@ -1,7 +1,7 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 import { mayAccessAdmin } from '@/lib/admin-access';
-import { companyFromHost } from '@/lib/tenant-host';
+import { companyFromHost, isSuperAdminHost } from '@/lib/tenant-host';
 
 const LOGIN_PATH = '/company-admin/login';
 const SUPER_LOGIN_PATH = '/super-admin/login';
@@ -14,6 +14,14 @@ export async function proxy(request: NextRequest) {
 
   // Subdomain tenancy: acme.example.com serves company "acme"'s worker portal.
   if (path === '/') {
+    if (isSuperAdminHost(request.headers.get('host'))) {
+      const url = request.nextUrl.clone();
+      url.pathname = '/super-admin';
+      url.search = '';
+      const response = NextResponse.redirect(url);
+      response.headers.set('Cache-Control', 'private, no-store');
+      return response;
+    }
     if (!companySlug) return NextResponse.next();
     const url = request.nextUrl.clone();
     url.pathname = `/portal/${companySlug}`;
