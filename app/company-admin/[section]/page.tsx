@@ -1,3 +1,5 @@
+import { GlobalExpiryAlerts } from '../components/GlobalExpiryAlerts';
+import { loadExpiryRecords } from '@/lib/server/expiry-records';
 import { cookies } from 'next/headers';
 import { SupportPage } from '../components/SupportPage';
 import { notFound } from 'next/navigation';
@@ -43,6 +45,8 @@ export default async function CompanySection({ params, searchParams }: { params:
   const requestedLocation = (await cookies()).get('console-location')?.value;
   const availableLocations = await loadLocations(companyId);
   const locationId = availableLocations?.some(l => l.active && l.id === requestedLocation) ? requestedLocation! : null;
+
+  if (section === 'global-expiry-alerts') return <GlobalExpiryAlerts rows={await loadExpiryRecords(companyId, locationId)} locations={(availableLocations ?? []).filter(l => l.active).map(l => ({ id: l.id, name: l.name }))} />;
 
   if (page.kind === 'dashboard') {
     const data = await loadDashboard(companyId, locationId);

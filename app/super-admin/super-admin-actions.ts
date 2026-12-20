@@ -2,6 +2,7 @@
 import { revalidatePath } from 'next/cache';
 import { requireSuperAdminAccess } from '@/lib/server/super-admin-guard';
 import { privilegedClient } from '@/lib/server/supabase-auth';
+import { companyFromHost } from '@/lib/tenant-host';
 
 export type ActionState = { error: string; success: string };
 
@@ -18,6 +19,7 @@ export async function onboardCompany(_prev: ActionState, form: FormData): Promis
   const adminPassword = String(form.get('admin_password') ?? '');
   if (!name || name.length > 120) return { error: 'Enter a valid company name.', success: '' };
   if (!slug || slug.length > 100 || !SLUG_RE.test(slug)) return { error: 'Slug must be lowercase letters, numbers and hyphens.', success: '' };
+  if (!companyFromHost(`${slug}.localhost`)) return { error: 'This company slug is reserved.', success: '' };
   if (code && (code.length > 20 || !/^[A-Z0-9]+$/.test(code))) return { error: 'Code must be letters/numbers, max 20 chars.', success: '' };
   if (!adminUsername || !/^[a-z0-9][a-z0-9._-]{2,63}$/.test(adminUsername)) return { error: 'Admin username must be 3-64 chars (a-z, 0-9, . _ -).', success: '' };
   if (adminPassword.length < 8) return { error: 'Admin password must be at least 8 characters.', success: '' };

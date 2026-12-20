@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { companyFromHost } from '../lib/tenant-host.ts';
+import { companyFromHost, isSuperAdminHost } from '../lib/tenant-host.ts';
 
 const BASE = 'safex.app';
 
@@ -33,4 +33,12 @@ test('local development uses <slug>.localhost', () => {
   assert.equal(companyFromHost('localhost', null), null);
   assert.equal(companyFromHost('localhost:3000', null), null);
   assert.equal(companyFromHost('3000-abc123.e2b.app', null), null);
+});
+
+test('dedicated super admin host is not interpreted as a company', () => {
+  assert.equal(companyFromHost('superadmin.safex.cc.us', 'safex.cc.us'), null);
+  assert.equal(companyFromHost('superadmin.localhost'), null);
+  assert.equal(isSuperAdminHost('SuperAdmin.Safex.cc.us:443'), true);
+  assert.equal(isSuperAdminHost('superadmin.safex.cc.us.evil.example'), false);
+  assert.equal(isSuperAdminHost('company.safex.cc.us'), false);
 });
