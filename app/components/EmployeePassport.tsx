@@ -12,7 +12,7 @@ import type { LucideIcon } from 'lucide-react';
 import type { Employee, Site } from '@/lib/types';
 import type { SalarySlip } from '@/lib/salary-slip';
 import SalarySlipDialog from './SalarySlipDialog';
-import { validRegisteredMobile, type PrivateAccessGateway } from '@/lib/private-access';
+import { validRegisteredMobile, validPersonalPin, type PrivateAccessGateway } from '@/lib/private-access';
 import { useI18n } from './I18nProvider';
 import './employee-passport.css';
 import { initials } from '@/lib/initials';
@@ -41,7 +41,7 @@ type CardConfig = {
   tagHeader?: string;
   /**
    * Locked sections never show counts in public search. They open only after the
-   * employee verifies the registered mobile number with a server-issued OTP.
+   * employee has been authenticated by the server. Authentication is not connected yet.
    */
   locked?: boolean;
 };
@@ -57,15 +57,15 @@ const CATEGORY: Record<Category, CardConfig> = {
   safetyObservation: { label: 'Safety Observation (UC/UA)', caption: 'UC · UA · Safe observations', badge: 'Logged', icon: Eye, tone: 'blue', columns: ['Date', 'Location', 'Observation', 'Type', 'Severity', 'Status'], severity: true, tagHeader: 'Type' },
   training: { label: 'Training Records', caption: 'Sessions attended', badge: 'Completed', icon: GraduationCap, tone: 'sky', columns: ['Date', 'Training', 'Duration', 'Status'] },
   rewards: { label: 'Rewards Records', caption: 'Recognitions', badge: 'Earned', icon: Award, tone: 'violet', columns: ['Date', 'Title', 'Reason', 'Status'] },
-  feedbackSuggestion: { label: 'Feedback & Suggestion', caption: 'Verify by OTP to view', badge: '', icon: MessageSquare, tone: 'teal', columns: ['Date', 'Topic', 'Details', 'Type', 'Status'], tagHeader: 'Type', locked: true },
-  grievanceSpeakUp: { label: 'Grievance & Speak Up', caption: 'Verify by OTP to view', badge: '', icon: Megaphone, tone: 'amber', columns: ['Date', 'Subject', 'Details', 'Type', 'Status'], tagHeader: 'Type', locked: true },
+  feedbackSuggestion: { label: 'Feedback & Suggestion', caption: 'Private access required', badge: '', icon: MessageSquare, tone: 'teal', columns: ['Date', 'Topic', 'Details', 'Type', 'Status'], tagHeader: 'Type', locked: true },
+  grievanceSpeakUp: { label: 'Grievance & Speak Up', caption: 'Private access required', badge: '', icon: Megaphone, tone: 'amber', columns: ['Date', 'Subject', 'Details', 'Type', 'Status'], tagHeader: 'Type', locked: true },
   consequence: { label: 'Consequence Record', caption: 'Warnings & suspensions', badge: '', icon: Gavel, tone: 'red', columns: ['Date', 'Action', 'Reason', 'Status'], locked: true },
   personalAccess: { label: 'Employee Personal', caption: 'Private', badge: '', icon: Lock, tone: 'blue', columns: ['Date', 'Title', 'Details', 'Status'], locked: true },
   grievance: { label: 'Grievance', caption: 'Private', badge: '', icon: Megaphone, tone: 'amber', columns: ['Date', 'Subject', 'Details', 'Type', 'Status'], tagHeader: 'Type', locked: true },
   speakUp: { label: 'Speak Up', caption: 'Private', badge: '', icon: Megaphone, tone: 'amber', columns: ['Date', 'Subject', 'Details', 'Type', 'Status'], tagHeader: 'Type', locked: true },
   suggestion: { label: 'Suggestion', caption: 'Private', badge: '', icon: Lightbulb, tone: 'teal', columns: ['Date', 'Topic', 'Details', 'Type', 'Status'], tagHeader: 'Type', locked: true },
   feedback: { label: 'Feedback', caption: 'Private', badge: '', icon: MessageSquare, tone: 'teal', columns: ['Date', 'Topic', 'Details', 'Type', 'Status'], tagHeader: 'Type', locked: true },
-  salarySlip: { label: 'Salary Slip', caption: 'Verify by OTP to view', badge: '', icon: FileSpreadsheet, tone: 'blue', columns: ['Date', 'Period', 'Details', 'Status'], locked: true }
+  salarySlip: { label: 'Salary Slip', caption: 'Private access required', badge: '', icon: FileSpreadsheet, tone: 'blue', columns: ['Date', 'Period', 'Details', 'Status'], locked: true }
 };
 
 const SUMMARY_CARDS: Category[] = [
@@ -131,7 +131,7 @@ type DetailRow = {
  * (photo, email, joining date, pass validity). No sample employee, photo or record count
  * is ever invented, and no fabricated history is drawn when a source is empty.
  */
-/** OTP entry steps for a locked (private) section; reset whenever the dialog closes. */
+/** Mobile and secret PIN entry for a locked section; reset whenever the dialog closes. */
 type PrivateUnlock = {
   category: Category;
   mobile: string;
@@ -172,11 +172,12 @@ export default function EmployeePassport({ employee, site, companyName, onBack, 
   const [toast, setToast] = useState('');
   const [generatedAt] = useState(() => new Date());
   const [qrUrl, setQrUrl] = useState('');
-  const [unlock, setUnlock] = useState<PrivateUnlock | null>(previewLogin ? { category: 'personalAccess', mobile: '', pin: '', busy: false, error: null } : null);
-  const [personalOpen, setPersonalOpen] = useState(previewPersonal);
+  const isDesignPreview = process.env.NODE_ENV === 'development';
+  const [unlock, setUnlock] = useState<PrivateUnlock | null>(isDesignPreview && previewLogin ? { category: 'personalAccess', mobile: '', pin: '', busy: false, error: null } : null);
+  const [personalOpen, setPersonalOpen] = useState(isDesignPreview && previewPersonal);
   const [salaryOpen, setSalaryOpen] = useState(false);
   // Preview state only: production private data must be authorized and fetched server-side.
-  const [personalVerified, setPersonalVerified] = useState(previewPersonal);
+  const [personalVerified, setPersonalVerified] = useState(isDesignPreview && previewPersonal);
 
   // The QR holds a URL on the home page (no extra route like /safety-passport): a scan
   // lands on {origin}/?emp=… and the app auto-opens THIS employee's profile, no typing.
@@ -254,6 +255,9 @@ export default function EmployeePassport({ employee, site, companyName, onBack, 
   const trainingRows = useMemo(() => (history.training ?? []).slice(0, 3), [history.training]);
 
   function openHistory(category: Category) {
+    // Preview state is not authentication. Production private records must fail closed
+    // until a server-authorized fetch and a real session are implemented.
+    if (CATEGORY[category].locked && !(isDesignPreview && personalVerified)) return;
     if (category === 'salarySlip') { setSalaryOpen(true); return; }
     setSearch(''); setFilter('All statuses'); setSort('Newest first'); setPage(0);
     setActiveCategory(category);
@@ -269,8 +273,8 @@ export default function EmployeePassport({ employee, site, companyName, onBack, 
       setUnlock({ ...unlock, error: 'Enter a valid registered mobile number.' });
       return;
     }
-    if (!/^(?=.{6,8}$)(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9\s])\S+$/.test(unlock.pin)) {
-      setUnlock({ ...unlock, error: 'Secret PIN must be 6–8 characters with uppercase, lowercase, a number and a special character.' });
+    if (!validPersonalPin(unlock.pin)) {
+      setUnlock({ ...unlock, error: 'Secret PIN must be exactly 4 digits.' });
       return;
     }
     // Never treat client-side checks as authentication on the live portal.
@@ -406,10 +410,10 @@ export default function EmployeePassport({ employee, site, companyName, onBack, 
                       const config = CATEGORY[category];
                       const Icon = config.icon;
                       // A locked category is privacy-protected: records may exist, but the
-                      // passport shows no count; the card opens an OTP gate, not the table.
+                      // passport shows no count; the card opens the private-access gate, not the table.
                       const rows = config.locked ? undefined : history[category];
                       return config.locked
-                        ? <button key={category} type="button" className={`pp-kpi ${config.tone} is-locked`} onClick={() => requestPrivateSection(category)} aria-haspopup="dialog" aria-label={`${config.label} · private — verify your registered mobile by OTP to view`}>
+                        ? <button key={category} type="button" className={`pp-kpi ${config.tone} is-locked`} onClick={() => requestPrivateSection(category)} aria-haspopup="dialog" aria-label={`${config.label} · private — private access required`}>
                           <span className="pp-kpi-top">
                             <span className="pp-kpi-icon"><Icon size={15} /></span>
                             <span className="pp-kpi-badge"><Lock size={10} aria-hidden="true" /></span>
@@ -502,7 +506,7 @@ export default function EmployeePassport({ employee, site, companyName, onBack, 
         </header>
         <p className="pp-private-lead">Enter your registered mobile number and secret PIN to access your personal records.</p>
         <label className="pp-private-label"><span>Registered mobile number</span><span className="pp-private-input-row"><Smartphone size={17} aria-hidden="true" /><input className="pp-private-input" inputMode="tel" autoComplete="tel-national" maxLength={14} value={unlock.mobile} onChange={event => setUnlock({ ...unlock, mobile: event.target.value.replace(/[^\d+\s]/g, ''), error: null })} placeholder="Enter registered mobile number" /></span></label>
-        <label className="pp-private-label"><span>Secret PIN</span><span className="pp-private-input-row"><KeyRound size={17} aria-hidden="true" /><input className="pp-private-input" type="password" autoComplete="current-password" minLength={6} maxLength={8} value={unlock.pin} onChange={event => setUnlock({ ...unlock, pin: event.target.value, error: null })} placeholder="Enter your secret PIN" /></span><small>6–8 characters, including uppercase, lowercase, a number and a special character.</small></label>
+        <label className="pp-private-label"><span>Secret PIN</span><span className="pp-private-input-row"><KeyRound size={17} aria-hidden="true" /><input className="pp-private-input" type="password" autoComplete="current-password" inputMode="numeric" pattern="[0-9]{4}" minLength={4} maxLength={4} value={unlock.pin} onChange={event => setUnlock({ ...unlock, pin: event.target.value, error: null })} placeholder="Enter your secret PIN" /></span><small>Enter your 4-digit PIN.</small></label>
         {process.env.NODE_ENV === 'development' && previewLogin ? <p className="pp-preview-otp">Design preview only — use sample details, not your real PIN.</p> : <p className="pp-private-unavailable" role="status"><Lock size={13} aria-hidden="true" /> Personal login is not connected yet.</p>}
         {unlock.error && <p className="pp-private-error" role="alert">{unlock.error}</p>}
         <button type="button" className="pp-private-primary" onClick={submitPersonalLogin}>Submit</button>

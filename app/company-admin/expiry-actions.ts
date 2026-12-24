@@ -1,6 +1,7 @@
 'use server';
 import { revalidatePath } from 'next/cache';
 import { requireAdminAccess } from '@/lib/server/admin-guard';
+import { addonEnabled } from '@/lib/server/addons';
 import { privilegedClient } from '@/lib/server/supabase-auth';
 
 export type ExpiryActionState = { error: string; success: string };
@@ -13,7 +14,7 @@ function validDate(value: string) {
 export async function saveExpiryRecord(_state: ExpiryActionState, form: FormData): Promise<ExpiryActionState> {
   const { activeCompanyId: companyId } = await requireAdminAccess();
   const fail = (error: string) => ({ error, success: '' });
-  if (!companyId) return fail('Company is not connected.');
+  if (!companyId || !await addonEnabled(companyId, 'notification_engine')) return fail('Notification and Alert Engine is locked or unavailable.');
   const text = (key: string) => String(form.get(key) ?? '').trim();
   const id = text('id'), name = text('name'), category = text('category'), holder = text('holder');
   const issue = text('issue_date'), expiry = text('expiry_date'), location = text('location_id'), recipients = text('recipients');
@@ -39,7 +40,8 @@ export async function saveExpiryRecord(_state: ExpiryActionState, form: FormData
 export async function deleteExpiryRecord(_state: ExpiryActionState, form: FormData): Promise<ExpiryActionState> {
   const { activeCompanyId: companyId } = await requireAdminAccess();
   const id = String(form.get('id') ?? '');
-  if (!companyId || !uuid.test(id)) return { error: 'Invalid record.', success: '' };
+  if (!companyId || !await addonEnabled(companyId, 'notification_engine')) return { error: 'Notification and Alert Engine is locked or unavailable.', success: '' };
+  if (!uuid.test(id)) return { error: 'Invalid record.', success: '' };
   try {
     const { data, error } = await privilegedClient().from('expiry_records').delete().eq('company_id', companyId).eq('id', id).select('id').maybeSingle();
     if (error || !data) return { error: 'Could not delete the record.', success: '' };

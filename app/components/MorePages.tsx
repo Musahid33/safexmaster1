@@ -7,6 +7,7 @@ import {
 import type { LucideIcon } from 'lucide-react';
 import { useActionState, useEffect, useState, type FormEvent } from 'react';
 import { companyLogin } from '@/app/admin-auth/actions';
+import { CompanyBrandMark } from './CompanyBrandMark';
 import type { TenantBranding } from '@/lib/types';
 import { APP_VERSION, SAFEX_WEBSITE_URL } from '@/lib/app-info';
 import { portalName } from '@/lib/portal-branding';
@@ -69,7 +70,7 @@ export function MoreMenuPage({ title, companyName, onInstall, onCompanyAbout, on
       <MoreOptionCard icon={Building2} tone="company" title="Company Profile" description="About us, services and contact details" onClick={onCompanyAbout} />
       <MoreOptionCard icon={UserRound} tone="employee" title="Search Employee Profile" description="Find an employee using their Employee ID" onClick={onSearchEmployee} />
       <MoreOptionCard icon={LockKeyhole} tone="account" title="Account Login" description="Login, logout, password and account settings" onClick={onAccount} />
-      <MoreOptionCard icon={Palette} tone="appearance" title="Appearance" description="Light Mode, Dark Mode and System Default" onClick={onAppearance} />
+      <MoreOptionCard icon={Palette} tone="appearance" title="Appearance" description="Standard SafeX design" onClick={onAppearance} />
       <MoreOptionCard icon={ShieldCheck} tone="about-app" title="Privacy Policy" description="Read our data privacy policy" onClick={onPrivacy} />
     </div>
     <footer className="more-brand-footer">{T('Powered by')} Safex · <span>www.safex.us.cc</span></footer>
@@ -113,9 +114,11 @@ function CompanyDetail({ icon: Icon, label, value, href }: { icon: LucideIcon; l
   </div>;
 }
 
-/** Display-only profile; a future tenant data source can provide these fields. */
+/** Display-only public company profile. */
 export type CompanyProfile = {
   name?: string | null;
+  logoPath?: string | null;
+  shortName?: string | null;
   about?: string | null;
   services?: string[] | null;
   address?: string | null;
@@ -129,7 +132,7 @@ export function CompanyAboutPage({ profile, onBack }: { profile: CompanyProfile 
   return <section className="page-panel more-subpage-panel company-about-page">
     <MoreSubpageHeading eyebrow="COMPANY PROFILE" title="Company Profile" description="Company information and contact details." icon={Building2} onBack={onBack} />
     <div className="company-profile-banner">
-      <span className="company-logo-mark" aria-hidden="true">{profile?.name?.trim().charAt(0) || 'C'}</span>
+      <CompanyBrandMark className="company-logo-mark" logoPath={profile?.logoPath} shortName={profile?.shortName} companyName={profile?.name} />
       <span className="company-profile-banner-copy"><small>{T('COMPANY PROFILE')}</small><b>{profile?.name?.trim() || T('Company name not provided')}</b></span>
     </div>
     <div className="company-about-card">

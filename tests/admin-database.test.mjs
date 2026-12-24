@@ -95,7 +95,7 @@ test('public portal exposes only enabled companies and active locations', async 
     await db.query("insert into public.locations(id,company_id,name,active,emergency_number) values ($1,$2,'Active site',true,'123'),($3,$2,'Inactive site',false,'456')", [ids.active_site,ids.a,ids.inactive_site]);
     await db.exec('set role anon');
     const { rows: [row] } = await db.query("select public.get_public_portal('company-a') as portal");
-    assert.deepEqual(row.portal, { companyId: ids.a, companySlug: 'company-a', companyName: 'Company A', sites: [{ id: ids.active_site, name: 'Active site', region: '', sosNumber: '123', stats: { daysWithoutInjury: 0, nearMissCount: 0, safetyObservationCount: 0, trainingCount: 0 } }] });
+    assert.deepEqual(row.portal, { companyId: ids.a, companySlug: 'company-a', companyName: 'Company A', profile: { shortName: null, logoPath: null, about: null, services: null, address: null, email: 'private@example.invalid', mobile: null }, sites: [{ id: ids.active_site, name: 'Active site', region: '', sosNumber: '123', stats: { daysWithoutInjury: 0, nearMissCount: 0, safetyObservationCount: 0, trainingCount: 0 } }] });
     assert.equal((await db.query("select public.get_public_portal('company-b') as portal")).rows[0].portal, null);
     assert.equal((await db.query("select public.get_public_portal('unknown') as portal")).rows[0].portal, null);
     await assert.rejects(db.query('select * from public.company_settings'), /permission denied/i);
@@ -152,3 +152,79 @@ test('status constraints reject invalid values and stats indexes exist', async (
   } finally { await db.close(); }
 });
 
+
+test('company onboarding provisions atomically and is service-only', async () => {
+  const db = await freshDatabase();
+  try {
+    const { rows: [ids] } = await db.query('select gen_random_uuid() as auth_a, gen_random_uuid() as auth_b');
+    await db.query("insert into auth.users (id,email,email_confirmed_at) values ($1,'a@example.invalid',now()),($2,'b@example.invalid',now())", [ids.auth_a,ids.auth_b]);
+    await db.exec('set role authenticated');
+    await assert.rejects(db.query("select public.provision_company_workspace('A','company-a',null,'Site',$1,'admin')", [ids.auth_a]), /permission denied/i);
+    await db.exec('reset role; set role service_role');
+    const { rows: [created] } = await db.query("select public.provision_company_workspace('Company A','company-a',null,'Main site',$1,'admin','COA','https://example.com/logo.png') as id", [ids.auth_a]);
+    await assert.rejects(db.query("select public.provision_company_workspace('Duplicate','company-a',null,'Site',$1,'admin')", [ids.auth_b]), /duplicate key/i);
+    await assert.rejects(db.query("select public.provision_company_workspace('Bad','superadmin',null,'Site',$1,'admin')", [ids.auth_b]), /invalid onboarding/i);
+    // A failure after company insertion rolls back all newly inserted rows.
+    await db.query("select public.provision_company_workspace('Company C','company-c','C123','Site',$1,'admin')", [ids.auth_b]);
+    await assert.rejects(db.query("select public.provision_company_workspace('Company D','company-d','C123','Site',$1,'admin')", [ids.auth_b]), /duplicate key/i);
+    await db.exec('reset role');
+    const { rows: [result] } = await db.query(`select c.status, c.active, s.public_portal_enabled,
+      (select count(*)::int from public.locations l where l.company_id = c.id) as locations,
+      (select count(*)::int from public.company_admins a where a.company_id = c.id) as admins
+      from public.companies c join public.company_settings s on s.company_id=c.id where c.id=$1`, [created.id]);
+    assert.deepEqual(result, { status: 'active', active: true, public_portal_enabled: true, locations: 1, admins: 1 });
+    assert.equal((await db.query('select count(*)::int as n from public.companies')).rows[0].n, 2);
+    assert.equal((await db.query("select count(*)::int as n from public.companies where slug='company-d'")).rows[0].n, 0);
+    await db.query("update public.company_settings set about='About A', services='Safety services', email='contact@example.invalid', address='Address A', mobile='1234567890' where company_id=$1", [created.id]);
+    await db.exec('set role anon');
+    const publicPortal = (await db.query("select public.get_public_portal('company-a') as portal")).rows[0].portal;
+    assert.equal(publicPortal.companySlug, 'company-a');
+    assert.deepEqual(publicPortal.profile, { shortName: 'COA', logoPath: 'https://example.com/logo.png', about: 'About A', services: 'Safety services', address: 'Address A', email: 'contact@example.invalid', mobile: '1234567890' });
+    const otherPortal = (await db.query("select public.get_public_portal('company-c') as portal")).rows[0].portal;
+    assert.equal(otherPortal.profile.email, null);
+    assert.equal(otherPortal.profile.address, null);
+    assert.equal(otherPortal.profile.mobile, null);
+    await db.exec('reset role; set role service_role');
+    assert.equal((await db.query("select * from public.resolve_company_admin_login('company-a','admin')")).rows[0].company_id, created.id);
+  } finally { await db.close(); }
+});
+
+test('company add-ons are isolated, off by default, and inherit the main subscription end', async () => {
+  const db = await freshDatabase();
+  try {
+    const { rows: [ids] } = await db.query('select gen_random_uuid() as a, gen_random_uuid() as b');
+    await db.query("insert into public.companies(id,name,slug,status,active,plan,subscription_ends_at) values ($1,'A','addon-a','active',true,'starter',now()+interval '5 days'),($2,'B','addon-b','active',true,'starter',now()+interval '5 days')", [ids.a, ids.b]);
+    await db.exec('set role authenticated');
+    await assert.rejects(db.query('select * from public.company_addons'), /permission denied/i);
+    await assert.rejects(db.query("select public.company_addon_enabled($1,'salary_management')", [ids.a]), /permission denied/i);
+    await assert.rejects(db.query('select * from public.salary_accounts'), /permission denied/i);
+    await db.exec('reset role; set role service_role');
+    const enabled = async (id, feature) => (await db.query('select public.company_addon_enabled($1,$2) as ok', [id, feature])).rows[0].ok;
+    assert.equal(await enabled(ids.a, 'salary_management'), false);
+    await db.exec('reset role');
+    await db.query("insert into public.company_addons(company_id,feature,enabled) values ($1,'salary_management',true),($1,'notification_engine',false),($2,'notification_engine',true)", [ids.a, ids.b]);
+    await db.exec('set role service_role');
+    assert.equal(await enabled(ids.a, 'salary_management'), true);
+    assert.equal(await enabled(ids.a, 'notification_engine'), false);
+    assert.equal(await enabled(ids.b, 'notification_engine'), true);
+    assert.equal(await enabled(ids.b, 'salary_management'), false);
+    await db.exec('reset role');
+    await db.query("update public.companies set subscription_ends_at = now()-interval '1 second' where id=$1", [ids.a]);
+    await db.exec('set role service_role');
+    assert.equal(await enabled(ids.a, 'salary_management'), false, 'expired main subscription must lock add-on');
+    assert.equal(await enabled(ids.b, 'notification_engine'), true, 'other tenant unaffected');
+    await db.exec('reset role');
+    await db.query("update public.companies set subscription_ends_at = null, plan='starter' where id=$1", [ids.a]);
+    await db.exec('set role service_role');
+    assert.equal(await enabled(ids.a, 'salary_management'), false, 'missing paid subscription date must lock');
+    await db.exec('reset role');
+    await db.query("update public.companies set plan='trial', trial_ends_at=now()+interval '1 day' where id=$1", [ids.a]);
+    await db.exec('set role service_role');
+    assert.equal(await enabled(ids.a, 'salary_management'), true, 'trial can use its main trial end date');
+    await db.exec('reset role');
+    await db.query("update public.companies set status='suspended' where id=$1", [ids.a]);
+    await db.exec('set role service_role');
+    assert.equal(await enabled(ids.a, 'salary_management'), false, 'suspended company must be locked');
+    await db.exec('reset role');
+  } finally { await db.close(); }
+});

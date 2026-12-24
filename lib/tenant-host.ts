@@ -9,7 +9,7 @@ const RESERVED = new Set(['www', 'app', 'api', 'admin', 'superadmin', 'mail', 's
 const SLUG_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 function validSubdomain(value: string): boolean {
-  return value.length <= 100 && SLUG_RE.test(value) && !value.includes('.') && !RESERVED.has(value);
+  return value.length <= 63 && SLUG_RE.test(value) && !value.includes('.') && !RESERVED.has(value);
 }
 
 export function companyFromHost(host: string | null | undefined, baseDomain?: string | null): string | null {

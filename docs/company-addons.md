@@ -1,0 +1,11 @@
+# Company add-ons: implementation and rollout
+
+- Both add-ons default OFF; Company Admin cannot switch them on. The Super Admin subscription page controls each one per company. ₹149 is displayed for each; no billing interval or payment collection is assumed or connected.
+- The server checks `company_addon_enabled` on every Notification and Alert Engine page load and mutation. It requires an active company, the enabled flag and a future main subscription end. Missing migration, database outage, missing date, expiry or suspension fails closed.
+- `subscription_ends_at` is the shared main subscription end. A trial with no explicit date falls back to `trial_ends_at`. Other plans require an explicit date. The UI accepts a calendar date and uses the end of that day in India time. No separate add-on expiry is stored.
+- Salary MNGT opens in a separate tab, requires a current Company Admin session plus a separate salary-specific Auth identity and cookie, company-scoped assignment and active entitlement. Super Admin provisions the separate login. No password is stored in application tables. Login uses the configured fail-closed rate limiter. Company logout also clears the salary cookie.
+- This is not a finished payroll system: after login the salary workspace is a placeholder. Employee salary slips, payroll data, salary account management/revocation UI, password reset/recovery, payments, invoices and audit logs are not implemented. Employee personal login is also not connected.
+- Notification and Alert Engine still only stores preferences and expiry records; it does not send email, WhatsApp, or scheduled notifications.
+
+## Before real use
+Apply and validate migration `20261128120000_company_addons.sql` only after review and backup, confirm how existing paid subscriptions should map to their main expiry, configure real domains and authentication settings, and test sessions, cross-company isolation, account provisioning, expiry boundaries, login rate limits and revocation end-to-end in staging. The separate salary login requires the same-company admin login on that domain. Do not enter real salary information into preview routes. No production DB migration or deployment has been run by this change.

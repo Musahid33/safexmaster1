@@ -1,3 +1,4 @@
+import type { PublicCompanyProfile } from './public-portal';
 import type { TenantBranding } from './types';
 
 /**
@@ -22,13 +23,15 @@ export const APP_FEATURES: TenantBranding['features'] = {
  * The company name is supplied by a future tenant data source. Other tenant details
  * remain unset in the UI-only preview.
  */
-export function brandingFor(companyName: string | null | undefined): TenantBranding {
+export function brandingFor(companyName: string | null | undefined, profile?: PublicCompanyProfile | null): TenantBranding {
   return {
     companyName: (companyName ?? '').trim(),
     companyAddress: null,
     email: null,
     mobile: null,
-    logoPath: null,
+    logoPath: profile?.logoPath ?? null,
+    companyIntroduction: profile?.about ?? null,
+    services: profile?.services ? profile.services.split(/\r?\n/).map(value => value.trim()).filter(Boolean) : [],
     features: APP_FEATURES
   };
 }

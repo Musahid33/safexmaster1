@@ -2,9 +2,10 @@
 import { useActionState, useEffect, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { Archive, ArchiveRestore, ArrowLeftRight, FileUp, IdCard, Plus, Search, UsersRound, X } from 'lucide-react';
+import { parseEmployeeUpdateCsv } from '@/lib/employee-bulk-update';
 import type { EmployeeDirectory, EmployeeRow } from '@/lib/server/employees';
 import type { EmployeePassport } from '@/lib/server/employees';
-import { addEmployee, bulkAddEmployees, getEmployeePassport, setEmployeeActive, setEmployeeArchived, transferEmployee, type BulkRow } from '../employee-actions';
+import { addEmployee, bulkAddEmployees, bulkUpdateEmployeeNames, getEmployeePassport, setEmployeeActive, setEmployeeArchived, transferEmployee, updateEmployeeDetails, updatePassportDetails, type BulkRow } from '../employee-actions';
 
 const dateFormat = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
 
@@ -56,6 +57,54 @@ function AddEmployeeDialog({ directory, onClose }: { directory: EmployeeDirector
         <button type="submit" className="owner-button owner-button-primary" disabled={pending}>{pending ? 'Adding…' : 'Add Employee'}</button>
       </div>
     </form>
+  </Modal>;
+}
+
+function EditEmployeeDialog({ employee, onClose }: { employee: EmployeeRow; onClose: () => void }) {
+  const router = useRouter();
+  const [state, action, pending] = useActionState(updateEmployeeDetails, { error: '', success: '' });
+  useEffect(() => { if (state.success) { router.refresh(); onClose(); } }, [state.success, router, onClose]);
+  return <Modal title="Edit Employee" onClose={onClose}>
+    <form action={action} className="emp-form">
+      <input type="hidden" name="id" value={employee.id} />
+      <label>Full name<input name="name" required maxLength={120} defaultValue={employee.name} autoFocus /></label>
+      <label>Employee code<input name="code" required maxLength={32} defaultValue={employee.code} style={{ textTransform: 'uppercase' }} /></label>
+      <p className="emp-hint">Changing the employee code changes the passport lookup. Previously issued QR codes using the old code may no longer work.</p>
+      {state.error && <div className="emp-form-error" role="alert">{state.error}</div>}
+      <div className="emp-modal-actions">
+        <button type="button" className="owner-button owner-button-secondary" onClick={onClose}>Cancel</button>
+        <button type="submit" className="owner-button owner-button-primary" disabled={pending}>{pending ? 'Saving…' : 'Save changes'}</button>
+      </div>
+    </form>
+  </Modal>;
+}
+
+function BulkUpdateDialog({ onClose }: { onClose: () => void }) {
+  const router = useRouter();
+  const [rows, setRows] = useState<{ code: string; name: string }[]>([]);
+  const [error, setError] = useState('');
+  const [result, setResult] = useState<Awaited<ReturnType<typeof bulkUpdateEmployeeNames>> | null>(null);
+  const [pending, startTransition] = useTransition();
+  async function readFile(file: File | undefined) {
+    setRows([]); setError(''); setResult(null);
+    if (!file) return;
+    if (file.size > 100_000) { setError('File must be 100 KB or smaller.'); return; }
+    try {
+      const parsed = parseEmployeeUpdateCsv(await file.text());
+      if (!parsed.length || parsed.length > 200) throw new Error('File must contain 1–200 employee rows.');
+      setRows(parsed);
+    } catch (e) { setError(e instanceof Error ? e.message : 'Could not read CSV file.'); }
+  }
+  function submit() { startTransition(async () => { const outcome = await bulkUpdateEmployeeNames(rows); setResult(outcome); router.refresh(); }); }
+  return <Modal title="Bulk update employee names" onClose={onClose} wide>
+    <div className="emp-form">
+      <p>Use employee code to identify each employee. Only the name is updated; codes, locations and other details are unchanged. Save the Excel template as CSV UTF-8 before upload.</p>
+      <a download="employee-name-update-template.csv" href={'data:text/csv;charset=utf-8,' + encodeURIComponent('employee_code,name\r\n')}>Download CSV template</a>
+      <label>Upload CSV<input type="file" accept=".csv,text/csv" disabled={pending} onChange={event => void readFile(event.target.files?.[0])} /></label>
+      {error && <div className="emp-form-error" role="alert">{error}</div>}
+      {rows.length > 0 && !result && <><p>Review {rows.length} rows before updating. Invalid or duplicate codes will be skipped.</p><div className="owner-table-scroll emp-bulk-preview"><table><thead><tr><th>Employee code</th><th>New name</th></tr></thead><tbody>{rows.map((r, i) => <tr key={i}><td>{r.code}</td><td>{r.name}</td></tr>)}</tbody></table></div><button type="button" className="owner-button owner-button-primary" disabled={pending} onClick={submit}>{pending ? 'Updating…' : 'Confirm update'}</button></>}
+      {result && <div role="status"><p>{result.updated} updated; {result.failures.length} skipped.</p>{result.error && <p>{result.error}</p>}{result.failures.map((f, i) => <p key={i}>Row {f.line} ({f.code}): {f.reason}</p>)}</div>}
+    </div>
   </Modal>;
 }
 
@@ -154,9 +203,23 @@ function TransferDialog({ directory, employee, onClose }: { directory: EmployeeD
   </Modal>;
 }
 
+function PassportDetailsForm({ passport, onSaved }: { passport: EmployeePassport; onSaved: () => void }) {
+  const [state, action, pending] = useActionState(updatePassportDetails, { error: '', success: '' });
+  useEffect(() => { if (state.success) onSaved(); }, [state.success, onSaved]);
+  return <form action={action} className="emp-form">
+    <input type="hidden" name="id" value={passport.employee.id} />
+    <label>Designation<input name="designation" maxLength={120} defaultValue={passport.details.designation ?? ''} /></label>
+    <label>Skill grade<input name="skill_grade" maxLength={80} defaultValue={passport.details.skillGrade ?? ''} /></label>
+    <label>Safety pass validity<input name="valid_until" type="date" defaultValue={passport.details.validUntil ?? ''} /></label>
+    {state.error && <div className="emp-form-error" role="alert">{state.error}</div>}
+    <button className="owner-button owner-button-primary" type="submit" disabled={pending}>{pending ? 'Saving…' : 'Save passport details'}</button>
+  </form>;
+}
+
 function PassportDialog({ employee, onClose }: { employee: EmployeeRow; onClose: () => void }) {
   const [passport, setPassport] = useState<EmployeePassport | null>(null);
   const [loading, setLoading] = useState(true);
+  const [editing, setEditing] = useState(false);
   useEffect(() => {
     let active = true;
     getEmployeePassport(employee.id).then((data) => { if (active) { setPassport(data); setLoading(false); } });
@@ -176,6 +239,12 @@ function PassportDialog({ employee, onClose }: { employee: EmployeeRow; onClose:
       {!loading && !passport && <p className="emp-hint">Passport data is not available right now.</p>}
       {!loading && passport && <>
         <div className="emp-passport-row"><span>Joined</span><b>{dateFormat.format(new Date(passport.employee.createdAt))}</b></div>
+        {editing ? <PassportDetailsForm passport={passport} onSaved={() => { setEditing(false); setLoading(true); getEmployeePassport(employee.id).then((data) => { setPassport(data); setLoading(false); }); }} /> : <>
+          <div className="emp-passport-row"><span>Designation</span><b>{passport.details.designation || 'Not on record'}</b></div>
+          <div className="emp-passport-row"><span>Skill grade</span><b>{passport.details.skillGrade || 'Not on record'}</b></div>
+          <div className="emp-passport-row"><span>Safety pass validity</span><b>{passport.details.validUntil || 'Not on record'}</b></div>
+          <button type="button" className="emp-toggle" onClick={() => setEditing(true)}>Edit passport details</button>
+        </>}
         <h4 className="emp-passport-section">Rewards & Recognition ({passport.rewards.length})</h4>
         {passport.rewards.length === 0
           ? <p className="emp-hint">No recognition recorded yet.</p>
@@ -189,7 +258,7 @@ function PassportDialog({ employee, onClose }: { employee: EmployeeRow; onClose:
   </Modal>;
 }
 
-type ModalState = { kind: 'add' } | { kind: 'bulk' } | { kind: 'transfer'; employee: EmployeeRow } | { kind: 'passport'; employee: EmployeeRow } | null;
+type ModalState = { kind: 'add' } | { kind: 'bulk' } | { kind: 'bulk-update' } | { kind: 'transfer'; employee: EmployeeRow } | { kind: 'passport'; employee: EmployeeRow } | { kind: 'edit'; employee: EmployeeRow } | null;
 
 export function EmployeeManagement({ directory, passportView = false }: { directory: EmployeeDirectory | null; passportView?: boolean }) {
   const [search, setSearch] = useState('');
@@ -218,6 +287,7 @@ export function EmployeeManagement({ directory, passportView = false }: { direct
         <p>{passportView ? 'Find an employee and select Passport to view their safety passport.' : 'Add and manage employees in your company workspace.'}</p>
       </div>
       <div className="emp-head-actions">
+        <button className="owner-button owner-button-secondary" type="button" onClick={() => setModal({ kind: 'bulk-update' })} disabled={!connected}>Bulk Update Names</button>
         <button className="owner-button owner-button-secondary" type="button" onClick={() => setModal({ kind: 'bulk' })} disabled={!connected} title={connected ? 'Import many employees at once' : 'Connect the database first'}>
           <FileUp size={16} /> Bulk Import
         </button>
@@ -261,6 +331,7 @@ export function EmployeeManagement({ directory, passportView = false }: { direct
                     <div className="emp-row-actions">
                       <button type="button" className="emp-toggle" onClick={() => setModal({ kind: 'passport', employee })}><IdCard size={13} /> Passport</button>
                       {tab === 'active' && <>
+                        <button type="button" className="emp-toggle" onClick={() => setModal({ kind: 'edit', employee })}>Edit</button>
                         <button type="button" className="emp-toggle" onClick={() => setModal({ kind: 'transfer', employee })}><ArrowLeftRight size={13} /> Transfer</button>
                         <form action={setEmployeeActive}>
                           <input type="hidden" name="id" value={employee.id} />
@@ -287,8 +358,10 @@ export function EmployeeManagement({ directory, passportView = false }: { direct
     </section>
 
     {modal?.kind === 'add' && directory && <AddEmployeeDialog directory={directory} onClose={() => setModal(null)} />}
+    {modal?.kind === 'bulk-update' && <BulkUpdateDialog onClose={() => setModal(null)} />}
     {modal?.kind === 'bulk' && <BulkImportDialog onClose={() => setModal(null)} />}
     {modal?.kind === 'transfer' && directory && <TransferDialog directory={directory} employee={modal.employee} onClose={() => setModal(null)} />}
+    {modal?.kind === 'edit' && <EditEmployeeDialog employee={modal.employee} onClose={() => setModal(null)} />}
     {modal?.kind === 'passport' && <PassportDialog employee={modal.employee} onClose={() => setModal(null)} />}
   </>;
 }

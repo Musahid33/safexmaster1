@@ -38,3 +38,8 @@ export function normalizeMobile(value: string): string {
   if (digits.length === 11 && digits.startsWith('0')) return digits.slice(1);
   return digits;
 }
+
+/** Validate the format only; authentication must happen on a trusted server. */
+export function validPersonalPin(value: string): boolean {
+  return /^[0-9]{4}$/.test(value);
+}
