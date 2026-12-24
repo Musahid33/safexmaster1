@@ -3,6 +3,7 @@ import { loadLocations } from '@/lib/server/console-data';
 import { requireAdminAccess } from '@/lib/server/admin-guard';
 import { privilegedClient } from '@/lib/server/supabase-auth';
 import { safeResourceUrl } from '@/lib/safe-url';
+import { loadAddonAccess } from '@/lib/server/addons';
 import { CompanyShell } from '../components/CompanyShell';
 
 export const dynamic = 'force-dynamic';
@@ -25,5 +26,5 @@ export default async function CompanySectionLayout({ children }: { children: Rea
   const locations = (await loadLocations(activeCompanyId))?.filter(l => l.active).map(l => ({ id: l.id, name: l.name })) ?? [];
   const requested = (await cookies()).get('console-location')?.value;
   const selectedLocation = locations.some(l => l.id === requested) ? requested! : 'all';
-  return <CompanyShell companyName={companyName} logoUrl={logoUrl} locations={locations} selectedLocation={selectedLocation}>{children}</CompanyShell>;
+  return <CompanyShell addonAccess={await loadAddonAccess(activeCompanyId)} companyName={companyName} logoUrl={logoUrl} locations={locations} selectedLocation={selectedLocation}>{children}</CompanyShell>;
 }

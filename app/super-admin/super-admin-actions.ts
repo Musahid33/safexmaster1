@@ -1,8 +1,11 @@
 'use server';
+import { randomUUID } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
 import { requireSuperAdminAccess } from '@/lib/server/super-admin-guard';
 import { privilegedClient } from '@/lib/server/supabase-auth';
 import { companyFromHost } from '@/lib/tenant-host';
+import { companyPortalUrl } from '@/lib/company-url';
+import { publicLogoUrl } from '@/lib/public-portal';
 
 export type ActionState = { error: string; success: string };
 
@@ -15,75 +18,156 @@ export async function onboardCompany(_prev: ActionState, form: FormData): Promis
   const slug = String(form.get('slug') ?? '').trim().toLowerCase();
   const code = String(form.get('code') ?? '').trim().toUpperCase();
   const locationName = String(form.get('location_name') ?? '').trim();
+  const shortName = String(form.get('short_name') ?? '').trim();
+  const logoUrl = String(form.get('logo_url') ?? '').trim();
   const adminUsername = String(form.get('admin_username') ?? '').trim().toLowerCase();
   const adminPassword = String(form.get('admin_password') ?? '');
   if (!name || name.length > 120) return { error: 'Enter a valid company name.', success: '' };
-  if (!slug || slug.length > 100 || !SLUG_RE.test(slug)) return { error: 'Slug must be lowercase letters, numbers and hyphens.', success: '' };
+  if (!slug || slug.length > 63 || !SLUG_RE.test(slug)) return { error: 'Slug must be lowercase letters, numbers and hyphens.', success: '' };
   if (!companyFromHost(`${slug}.localhost`)) return { error: 'This company slug is reserved.', success: '' };
-  if (code && (code.length > 20 || !/^[A-Z0-9]+$/.test(code))) return { error: 'Code must be letters/numbers, max 20 chars.', success: '' };
+  if (code && !/^[A-Z0-9]{2,20}$/.test(code)) return { error: 'Code must be 2–20 letters or numbers.', success: '' };
+  if (shortName.length > 40) return { error: 'Short name must be at most 40 characters.', success: '' };
+  if (logoUrl && (logoUrl.length > 2048 || !logoUrl.startsWith('https://') || !publicLogoUrl(logoUrl))) return { error: 'Enter a valid public HTTPS logo URL.', success: '' };
+  if (!locationName || locationName.length > 120) return { error: 'Enter the first location name.', success: '' };
   if (!adminUsername || !/^[a-z0-9][a-z0-9._-]{2,63}$/.test(adminUsername)) return { error: 'Admin username must be 3-64 chars (a-z, 0-9, . _ -).', success: '' };
-  if (adminPassword.length < 8) return { error: 'Admin password must be at least 8 characters.', success: '' };
+  if (adminPassword.length < 8 || adminPassword.length > 1024) return { error: 'Admin password must be at least 8 characters.', success: '' };
 
-  const supabase = await privilegedClient();
-  const { data: existing } = await supabase.from('companies').select('id').eq('slug', slug).maybeSingle();
-  if (existing) return { error: `A company with slug "${slug}" already exists.`, success: '' };
+  try {
+    const supabase = privilegedClient();
+    const { data: existing, error: lookupError } = await supabase.from('companies').select('id').eq('slug', slug).maybeSingle();
+    if (lookupError) return { error: 'Could not check the company URL. Please try again.', success: '' };
+    if (existing) return { error: `The company URL ${slug}.safex.cc.us is already in use. Choose another.`, success: '' };
 
-  const { data: company, error: companyError } = await supabase.from('companies')
-    .insert({ name, slug, code: code || null, plan: 'trial', active: true, trial_ends_at: new Date(Date.now() + 30 * 86400000).toISOString() })
-    .select('id').single();
-  if (companyError || !company) return { error: 'Could not create the company. Please try again.', success: '' };
-
-  if (locationName) {
-    await supabase.from('locations').insert({ company_id: company.id, name: locationName });
+    // Internal login identity only: username remains the company's login identifier.
+    // There is no password recovery email until a verified real email flow is implemented.
+    const email = `${randomUUID()}@${slug}.local`;
+    const { data: authUser, error: authError } = await supabase.auth.admin.createUser({ email, password: adminPassword, email_confirm: true });
+    if (authError || !authUser.user) return { error: 'Could not create the admin login. Please try again.', success: '' };
+    const authId = authUser.user.id;
+    const { data: companyId, error } = await supabase.rpc('provision_company_workspace', {
+      p_name: name, p_slug: slug, p_code: code || null, p_location_name: locationName,
+      p_auth_user_id: authId, p_admin_username: adminUsername, p_short_name: shortName || null, p_logo_url: logoUrl || null
+    });
+    if (error || !companyId) {
+      // On ambiguous network failures the transaction may have committed: never delete a
+      // potentially linked identity unless a successful lookup proves it is unlinked.
+      const { data: linked, error: checkError } = await supabase.from('users').select('id').eq('auth_user_id', authId).maybeSingle();
+      if (!checkError && !linked) {
+        const cleanup = await supabase.auth.admin.deleteUser(authId);
+        if (cleanup.error) console.error('[onboarding] orphan auth identity requires cleanup', authId);
+      }
+      if (checkError) console.error('[onboarding] provisioning outcome needs verification', authId);
+      return { error: 'Onboarding could not be confirmed. Check the company list before retrying; database migration may be required.', success: '' };
+    }
+    revalidatePath('/super-admin/companies');
+    revalidatePath('/super-admin/dashboard');
+    return { error: '', success: `Company "${name}" onboarded. Portal: ${companyPortalUrl(slug)} — admin username: ${adminUsername}. DNS and HTTPS must be configured before sharing. Password recovery is not connected.` };
+  } catch {
+    return { error: 'Onboarding service unavailable. Check the company list before retrying.', success: '' };
   }
-
-  const email = `${adminUsername}@${slug}.local`;
-  const { data: authUser, error: authError } = await supabase.auth.admin.createUser({ email, password: adminPassword, email_confirm: true });
-  if (authError || !authUser.user) {
-    await supabase.from('companies').delete().eq('id', company.id);
-    return { error: 'Could not create the admin login. Please try again.', success: '' };
-  }
-  const { data: profile, error: profileError } = await supabase.from('users')
-    .insert({ company_id: company.id, auth_user_id: authUser.user.id, display_name: name + ' Admin', employee_code: 'ADMIN', active: true })
-    .select('id').single();
-  if (profileError || !profile) {
-    await supabase.auth.admin.deleteUser(authUser.user.id);
-    await supabase.from('companies').delete().eq('id', company.id);
-    return { error: 'Could not create the admin profile. Please try again.', success: '' };
-  }
-  const { error: adminError } = await supabase.from('company_admins').insert({ company_id: company.id, user_id: profile.id, username: adminUsername });
-  if (adminError) {
-    await supabase.auth.admin.deleteUser(authUser.user.id);
-    await supabase.from('companies').delete().eq('id', company.id);
-    return { error: 'Username already taken. Company was not created.', success: '' };
-  }
-  revalidatePath('/super-admin/companies');
-  return { error: '', success: `Company "${name}" onboarded. Portal: ${slug}.yourapp.com — admin login: ${adminUsername}` };
 }
 
 export async function setCompanyActive(_prev: ActionState, form: FormData): Promise<ActionState> {
   await requireSuperAdminAccess();
   const id = String(form.get('id') ?? '');
-  const active = form.get('active') === 'true';
-  if (!id) return { error: 'Missing company.', success: '' };
+  const rawActive = String(form.get('active') ?? '');
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) || !['true', 'false'].includes(rawActive)) return { error: 'Invalid company or status.', success: '' };
+  const active = rawActive === 'true';
   const supabase = await privilegedClient();
-  const { error } = await supabase.from('companies').update({ active }).eq('id', id);
-  if (error) return { error: 'Could not update the company.', success: '' };
+  const { data, error } = await supabase.from('companies').update({ active, status: active ? 'active' : 'suspended' }).eq('id', id).in('status', ['active', 'suspended']).select('id').maybeSingle();
+  if (error || !data) return { error: 'Could not update the company.', success: '' };
   revalidatePath('/super-admin/companies');
   return { error: '', success: active ? 'Company activated.' : 'Company suspended.' };
 }
 
+/** Set the main subscription end; add-ons inherit this same end automatically. */
 export async function setCompanyPlan(_prev: ActionState, form: FormData): Promise<ActionState> {
   await requireSuperAdminAccess();
   const id = String(form.get('id') ?? '');
   const plan = String(form.get('plan') ?? 'trial');
-  const days = Number(form.get('extend_days') ?? 0);
-  if (!id || !['trial', 'starter', 'pro', 'enterprise'].includes(plan)) return { error: 'Invalid plan.', success: '' };
-  const supabase = await privilegedClient();
-  const update: Record<string, unknown> = { plan };
-  if (days > 0 && days <= 3650) update.trial_ends_at = new Date(Date.now() + days * 86400000).toISOString();
-  const { error } = await supabase.from('companies').update(update).eq('id', id);
-  if (error) return { error: 'Could not update the subscription.', success: '' };
-  revalidatePath('/super-admin/subscriptions');
-  return { error: '', success: 'Subscription updated.' };
+  const expiry = String(form.get('subscription_end_date') ?? '').trim();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) || !['trial', 'starter', 'pro', 'enterprise'].includes(plan)) return { error: 'Invalid company or plan.', success: '' };
+  if (expiry && (!/^\d{4}-\d{2}-\d{2}$/.test(expiry) || Number.isNaN(Date.parse(`${expiry}T00:00:00Z`)) || new Date(`${expiry}T00:00:00Z`).toISOString().slice(0, 10) !== expiry)) return { error: 'Invalid subscription end date.', success: '' };
+  try {
+    // End of the selected calendar day in India (UTC+05:30).
+    const { data, error } = await privilegedClient().from('companies').update({ plan, subscription_ends_at: expiry ? `${expiry}T18:29:59.999Z` : null }).eq('id', id).select('id').maybeSingle();
+    if (error || !data) return { error: 'Could not update the subscription.', success: '' };
+  } catch { return { error: 'Subscription service is unavailable.', success: '' }; }
+  revalidatePath('/super-admin/subscriptions'); revalidatePath('/company-admin', 'layout');
+  return { error: '', success: 'Main subscription updated. Add-ons use the same end date.' };
+}
+
+export async function setCompanyAddon(_prev: ActionState, form: FormData): Promise<ActionState> {
+  await requireSuperAdminAccess();
+  const id = String(form.get('id') ?? '');
+  const feature = String(form.get('feature') ?? '');
+  const rawEnabled = String(form.get('enabled') ?? '');
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) || !['notification_engine', 'salary_management'].includes(feature) || !['true', 'false'].includes(rawEnabled)) return { error: 'Invalid company or add-on.', success: '' };
+  try {
+    const { error } = await privilegedClient().from('company_addons').upsert({ company_id: id, feature, enabled: rawEnabled === 'true', updated_at: new Date().toISOString() }, { onConflict: 'company_id,feature' });
+    if (error) return { error: 'Could not update add-on. Check that its database migration is applied.', success: '' };
+  } catch { return { error: 'Add-on service is unavailable.', success: '' }; }
+  revalidatePath('/super-admin/subscriptions'); revalidatePath('/company-admin', 'layout');
+  return { error: '', success: rawEnabled === 'true' ? 'Enabled, subject to an active main subscription.' : 'Add-on disabled.' };
+}
+
+/** Salary user is a distinct Supabase Auth identity and only Super Admin may provision it. */
+export async function createSalaryAccount(_prev: ActionState, form: FormData): Promise<ActionState> {
+  await requireSuperAdminAccess();
+  const companyId = String(form.get('id') ?? '');
+  const username = String(form.get('salary_username') ?? '').trim().toLowerCase();
+  const password = String(form.get('salary_password') ?? '');
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(companyId) || !/^[a-z0-9][a-z0-9._-]{2,63}$/.test(username) || password.length < 8 || password.length > 1024) return { error: 'Enter a valid salary username and password of at least 8 characters.', success: '' };
+  try {
+    const db = privilegedClient();
+    const { data: company, error: companyError } = await db.from('companies').select('id').eq('id', companyId).maybeSingle();
+    if (companyError || !company) return { error: 'Company was not found.', success: '' };
+    const { data: existing, error: lookupError } = await db.from('salary_accounts').select('auth_user_id').eq('company_id', companyId).eq('username', username).maybeSingle();
+    if (lookupError) return { error: 'Salary account setup unavailable. Check the database migration.', success: '' };
+    if (existing) return { error: 'This salary username is already in use for this company.', success: '' };
+    // Internal alias only. It is not a recovery mailbox; do not send password reset links to it.
+    const email = `${randomUUID()}@salary.safex.cc.us`;
+    const { data: user, error: authError } = await db.auth.admin.createUser({ email, password, email_confirm: true });
+    if (authError || !user.user) return { error: 'Could not create a separate salary login.', success: '' };
+    const authId = user.user.id;
+    const result = await db.from('salary_accounts').insert({ company_id: companyId, auth_user_id: authId, username, login_email: email }).select('auth_user_id').maybeSingle();
+    if (result.error || !result.data) {
+      // If insertion outcome is ambiguous, never delete a potentially linked identity.
+      const { data: linked, error: checkError } = await db.from('salary_accounts').select('auth_user_id').eq('auth_user_id', authId).maybeSingle();
+      if (!checkError && !linked) {
+        const cleanup = await db.auth.admin.deleteUser(authId);
+        if (cleanup.error) console.error('[salary-account] unlinked identity requires cleanup', authId);
+      }
+      if (checkError) console.error('[salary-account] provisioning outcome requires verification', authId);
+      return { error: 'Salary account creation could not be confirmed. Check before retrying.', success: '' };
+    }
+    return { error: '', success: `Salary username ${username} created. Share its password securely; recovery is not connected.` };
+  } catch { return { error: 'Salary account service is unavailable. Check before retrying.', success: '' }; }
+}
+
+/** Read and update only public branding; private company contact information is not changed. */
+export async function getCompanyBranding(id: string): Promise<{ shortName: string; logoUrl: string } | null> {
+  await requireSuperAdminAccess();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null;
+  try {
+    const { data, error } = await privilegedClient().from('company_settings').select('short_name, logo_url').eq('company_id', id).maybeSingle();
+    return error || !data ? null : { shortName: data.short_name ?? '', logoUrl: data.logo_url ?? '' };
+  } catch { return null; }
+}
+
+export async function updateCompanyBranding(_prev: ActionState, form: FormData): Promise<ActionState> {
+  await requireSuperAdminAccess();
+  const id = String(form.get('id') ?? '');
+  const shortName = String(form.get('short_name') ?? '').trim();
+  const logoUrl = String(form.get('logo_url') ?? '').trim();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return { error: 'Invalid company.', success: '' };
+  if (shortName.length > 40) return { error: 'Short name must be at most 40 characters.', success: '' };
+  if (logoUrl && (logoUrl.length > 2048 || !logoUrl.startsWith('https://') || !publicLogoUrl(logoUrl))) return { error: 'Enter a valid HTTPS logo URL.', success: '' };
+  try {
+    const { data, error } = await privilegedClient().from('company_settings').update({ short_name: shortName || null, logo_url: logoUrl || null }).eq('company_id', id).select('company_id').maybeSingle();
+    if (error || !data) return { error: 'Could not update branding. Check the company and database migration.', success: '' };
+  } catch { return { error: 'Branding service is unavailable.', success: '' }; }
+  revalidatePath('/super-admin/companies');
+  revalidatePath('/company-admin', 'layout');
+  return { error: '', success: 'Branding saved. Public portal changes may require a refresh.' };
 }

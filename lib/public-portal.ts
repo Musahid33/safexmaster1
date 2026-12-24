@@ -1,6 +1,29 @@
 import type { Site, SiteStats } from './types';
 
-export type PublicPortal = { companyId: string; companySlug: string; companyName: string; sites: Site[] };
+export type PublicCompanyProfile = { shortName: string | null; logoPath: string | null; about: string | null; services: string | null; address: string | null; email: string | null; mobile: string | null };
+export type PublicPortal = { companyId: string; companySlug: string; companyName: string; sites: Site[]; profile: PublicCompanyProfile | null };
+
+/** Only HTTPS or truly same-origin root-relative logo URLs are rendered. */
+export function publicLogoUrl(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const input = value.trim();
+  if (!input || /[\\\r\n\0]/.test(input) || input.startsWith('//')) return null;
+  try {
+    if (input.startsWith('/')) {
+      const url = new URL(input, 'https://safex.invalid');
+      return url.origin === 'https://safex.invalid' ? `${url.pathname}${url.search}${url.hash}` : null;
+    }
+    const url = new URL(input);
+    return url.protocol === 'https:' ? url.href : null;
+  } catch { return null; }
+}
+
+function parseProfile(value: unknown): PublicCompanyProfile | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const p = value as Record<string, unknown>;
+  const field = (v: unknown, max: number) => typeof v === 'string' && v.trim() && v.length <= max ? v.trim() : null;
+  return { shortName: field(p.shortName, 40), logoPath: publicLogoUrl(p.logoPath), about: field(p.about, 1000), services: field(p.services, 1000), address: field(p.address, 1000), email: field(p.email, 320), mobile: field(p.mobile, 50) };
+}
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_STAT = 1_000_000_000;
 export function validPortalSlug(value: string): boolean { return value.length <= 100 && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(value); }
@@ -39,5 +62,5 @@ export function parsePublicPortal(value: unknown, expectedSlug: string): PublicP
     if (sites.some((s) => s.id === site.id)) return null;
     sites.push({ id: site.id, name: site.name, region: site.region, sosNumber: site.sosNumber, stats: site.stats === undefined ? null : parseSiteStats(site.stats) });
   }
-  return { companyId: item.companyId, companySlug: expectedSlug, companyName: item.companyName, sites };
+  return { companyId: item.companyId, companySlug: expectedSlug, companyName: item.companyName, sites, profile: parseProfile(item.profile) };
 }

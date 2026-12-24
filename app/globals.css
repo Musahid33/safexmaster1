@@ -2612,3 +2612,6 @@ textarea.form-control { min-height: 128px; }
   font-size: 13px; line-height: 1.5; color: var(--text);
 }
 .report-draft-notice svg { flex: none; margin-top: 2px; color: var(--primary); }
+
+.company-short-name { display:block; max-width:100%; padding:2px; overflow:hidden; text-overflow:ellipsis; font-size:12px; font-weight:800; white-space:nowrap; color:var(--primary); }
+.topbar-company-logo:has(.company-short-name) { background:var(--accent); }

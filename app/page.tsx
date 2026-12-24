@@ -1,10 +1,10 @@
 'use client';
 
 import {
-  AlertTriangle, ArrowLeft, Bell, BookOpen, CalendarCheck, CalendarDays, Check, ChevronDown, ChevronRight, Clock3,
+  AlertTriangle, ArrowLeft, Bell, BookOpen, CalendarCheck, CalendarDays, ChevronDown, ChevronRight, Clock3,
   Eye, FileText, FolderOpen, Globe2, GraduationCap, Home, Lightbulb, LockKeyhole, MapPin,
-  Monitor, Mic, Moon, MoreHorizontal, Palette, PhoneCall, Shield, ShieldAlert,
-  Smartphone, Sun, UserRound, X, Zap, MessageSquare
+  Mic, MoreHorizontal, Palette, PhoneCall, Shield, ShieldAlert,
+  Smartphone, UserRound, X, Zap, MessageSquare
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type TouchEvent as ReactTouchEvent } from 'react';
 import { forSelectedSite, initialSiteId, siteStorageKey } from '@/lib/site-selection';
@@ -26,10 +26,11 @@ import { VaultShelf } from './components/VaultShelf';
 import LoggedReports from './components/LoggedReports';
 import RewardCarousel, { type RecognitionGalleryItem } from './components/RewardCarousel';
 import { FeedArchivePage, HomeFeedDetailDialog } from './components/HomeFeedViews';
+import { CompanyBrandMark } from './components/CompanyBrandMark';
 import { useSafexBootstrap } from './components/useSafexBootstrap';
 import { AboutAppPage, AccountManagementPage, CompanyAboutPage, InstallAppPage, MoreInfoDialog, MoreMenuPage, type MoreInfoKind } from './components/MorePages';
 import { APP_TIME_ZONE, formatHomeFeedDate, formatHomeFeedTime, type HomeFeedItem } from '@/lib/home-content';
-import type { Palette as PaletteName, ReportType, Site, ThemeMode } from '@/lib/types';
+import type { ReportType, Site } from '@/lib/types';
 
 // No server is connected in the UI preview. A future sender must use the queue ID
 // as an idempotency key and acknowledge only after the tenant-scoped report is saved.
@@ -86,10 +87,10 @@ function getUpcomingEventStatus(value: string): 'Today' | 'Tomorrow' | 'Upcoming
 export default function SafexHome() {
   const { language, setLanguage, T } = useI18n();
   // Tenant details are supplied by the public portal route when it is configured.
-  const { ready: directoryReady, tenantId, companySlug, sites, directory, companyName, directoryMode, directoryReason, employeeCount } = useSafexBootstrap();
+  const { ready: directoryReady, tenantId, companySlug, sites, directory, companyName, companyProfile, directoryMode, directoryReason, employeeCount } = useSafexBootstrap();
   // Derive the portal name only from the selected tenant's supplied company name.
   const brandCompanyName = (companyName ?? '').trim();
-  const company = brandingFor(brandCompanyName);
+  const company = brandingFor(brandCompanyName, companyProfile);
   const appName = portalName(companyName);
   const locale = LANGUAGE_LOCALE[language];
   // TEMPORARY DEMO MODE: ?demo=1 in the URL (development builds only) runs the home
@@ -116,8 +117,6 @@ export default function SafexHome() {
   const [siteReturnPage, setSiteReturnPage] = useState<PageKey>('home');
   const [lifeRuleOpen, setLifeRuleOpen] = useState(false);
   const [lifeRuleSite, setLifeRuleSite] = useState<Site | null>(null);
-  const [themeMode, setThemeMode] = useState<ThemeMode>('system');
-  const [palette, setPalette] = useState<PaletteName>('safex');
   const [reportType, setReportType] = useState<ReportType | null>(null);
   const [pendingReportCount, setPendingReportCount] = useState<number | null>(null);
   const [reportPickerOpen, setReportPickerOpen] = useState(false);
@@ -177,11 +176,7 @@ export default function SafexHome() {
 
   useEffect(() => {
     try {
-      const savedMode = localStorage.getItem('safex-theme-mode') as ThemeMode | null;
-      const savedPalette = localStorage.getItem('safex-palette') as PaletteName | null;
       const savedPush = localStorage.getItem('safex-push-preferences');
-      if (savedMode && ['system', 'light', 'dark'].includes(savedMode)) setThemeMode(savedMode);
-      if (savedPalette && ['safex', 'ocean', 'forest', 'contrast'].includes(savedPalette)) setPalette(savedPalette);
       if (savedPush) {
         const parsed = JSON.parse(savedPush) as Partial<typeof pushPrefs>;
         setPushPrefs((current) => ({ ...current, ...parsed }));
@@ -270,13 +265,9 @@ export default function SafexHome() {
   }, [directoryReady, qrEmployeeId]);
 
   useEffect(() => {
-    document.documentElement.dataset.mode = themeMode;
-    document.documentElement.dataset.palette = palette;
-    try {
-      localStorage.setItem('safex-theme-mode', themeMode);
-      localStorage.setItem('safex-palette', palette);
-    } catch { /* Preferences remain available for the current session if storage is blocked. */ }
-  }, [themeMode, palette]);
+    document.documentElement.dataset.mode = 'light';
+    document.documentElement.dataset.palette = 'safex';
+  }, []);
 
   useEffect(() => {
     if (!languageMenuOpen) return;
@@ -500,7 +491,7 @@ export default function SafexHome() {
           <div className="topbar-inner">
             <div className="topbar-brand-row">
               <button className="brand-button" onClick={() => setPage('home')} aria-label={T('Home')}>
-                <span className="topbar-company-logo"><img src="/icon-192.png" alt="Safex" /></span>
+                <CompanyBrandMark className="topbar-company-logo" logoPath={companyProfile?.logoPath} shortName={companyProfile?.shortName} companyName={companyName} />
                 <span className="topbar-company-name">{appName}</span>
               </button>
             </div>
@@ -691,17 +682,11 @@ export default function SafexHome() {
           onPrivacy={() => setMoreInfoKind('privacy')}
         />}
 
-        {page === 'appearance' && <section className="page-panel narrow-panel"><div className="page-heading"><div><span className="eyebrow">{T('MORE · SETTINGS')}</span><h1>{T('appearance')}</h1><p>{T('Choose how the whole app looks on this device.')}</p></div><Palette size={28} /></div>
-          <div className="settings-card"><h2>{T('Appearance mode')}</h2><div className="choice-row">{(['light', 'dark', 'system'] as ThemeMode[]).map((mode) => <button key={mode} className={`choice-chip ${themeMode === mode ? 'active' : ''}`} onClick={() => setThemeMode(mode)}>{mode === 'system' ? <Monitor size={16} /> : mode === 'light' ? <Sun size={16} /> : <Moon size={16} />}<span>{T(mode === 'system' ? 'System Default' : mode === 'light' ? 'Light Mode' : 'Dark Mode')}</span></button>)}</div></div>
-          <div className="settings-card"><h2>{T('Colour theme')}</h2><p>{T('Colours apply to the header, home, report forms, cards and navigation.')}</p><div className="palette-grid">{([
-            ['safex', 'Safex', '#0f2540', '#f5a623'], ['ocean', 'Ocean', '#123b5d', '#31b7c7'], ['forest', 'Forest', '#164b3a', '#70b77e'], ['contrast', 'High contrast', '#101820', '#ffd400']
-          ] as [PaletteName, string, string, string][]).map(([id, name, primary, accent]) => <button key={id} className={`palette-choice ${palette === id ? 'selected' : ''}`} onClick={() => setPalette(id)}><span className="swatch-pair"><i style={{ background: primary }} /><i style={{ background: accent }} /></span><b>{T(name)}</b>{palette === id && <Check size={15} />}</button>)}</div></div>
-          <div className="preview-card"><div className="preview-header"><span className="preview-logo">S</span><b>{appName} · {currentSite?.name ?? T('Site')}</b><span className="preview-sos">SOS</span></div><div className="preview-body"><span>{T('Home')}</span><span>{T('Report')}</span><span>{T('Safety Alerts')}</span></div></div>
-        </section>}
+        {page === 'appearance' && <section className="page-panel narrow-panel"><div className="page-heading"><div><span className="eyebrow">MORE · SETTINGS</span><h1>{T('appearance')}</h1><p>All companies use the same SafeX design and colours.</p></div><Palette size={28} /></div><div className="settings-card"><h2>Standard SafeX theme</h2><p>The layout, icons and theme are the same across all company portals.</p></div></section>}
 
         {page === 'install' && <InstallAppPage company={company} canInstall={Boolean(installPrompt)} installMessage={installMessage} onInstall={installApp} onBack={() => setPage('more')} />}
 
-        {page === 'company' && <CompanyAboutPage profile={null} onBack={() => setPage('more')} />}
+        {page === 'company' && <CompanyAboutPage profile={companyName ? { name: companyName, about: companyProfile?.about, services: company.services, logoPath: companyProfile?.logoPath, shortName: companyProfile?.shortName, address: companyProfile?.address, email: companyProfile?.email, mobile: companyProfile?.mobile } : null} onBack={() => setPage('more')} />}
         {page === 'account' && <AccountManagementPage companySlug={companySlug} onBack={() => setPage(accountReturnPage)} />}
         {page === 'aboutApp' && <AboutAppPage company={company} onBack={() => setPage('more')} onOpenInfo={setMoreInfoKind} />}
       </main>
@@ -834,7 +819,7 @@ export default function SafexHome() {
 
       {reportType && currentSite && <ReportWorkflow key={`${reportType}-${currentSite.id}`} tenantId={tenantId ?? (demoMode ? 'demo-tenant' : '')} type={reportType} site={currentSite} directory={directory} language={language} onLanguageChange={setLanguage} voiceEnabled={APP_FEATURES.voiceReporting} onBack={backFromReport} onClose={() => setReportType(null)} onSubmit={submitReport} />}
       {profileSearchOpen && <ProfileSearchDialog site={currentSite} sites={displaySites} companyName={companyName} directory={directory} directoryMode={directoryMode} directoryReason={directoryReason} employeeCount={employeeCount} autoEmployeeId={qrEmployeeId ?? undefined} onClose={() => { setProfileSearchOpen(false); setQrEmployeeId(null); }} />}
-      {moreInfoKind && <MoreInfoDialog kind={moreInfoKind} company={company} onClose={() => setMoreInfoKind(null)} onLogin={() => { setMoreInfoKind(null); setToast({ key: 'Login is unavailable in the UI preview.' }); }} />}
+      {moreInfoKind && <MoreInfoDialog kind={moreInfoKind} company={company} onClose={() => setMoreInfoKind(null)} onLogin={() => { setMoreInfoKind(null); setAccountReturnPage(page); setPage('account'); }} />}
 
 
       {notificationsOpen && <div className="overlay" role="dialog" aria-modal="true" aria-labelledby="notification-title" onClick={(event) => { if (event.target === event.currentTarget) setNotificationsOpen(false); }}><div className="modal settings-modal"><div className="modal-header"><div><span className="eyebrow">{T('DEVICE SETTINGS')}</span><h2 id="notification-title">{T('Push notifications')}</h2></div><button type="button" className="close-button" onClick={() => setNotificationsOpen(false)} aria-label={T('Close')}><X /></button></div><p>{T('Choose which published updates reach this device. Avoid sending every draft or internal edit.')}</p><div className="notification-status"><Bell size={17} /><span>{T('Browser permission:')} <b>{T(notificationPermission)}</b></span></div><Preference label="Safety Alerts and urgent notices" detail="New published safety alerts" checked={pushPrefs.safety} onChange={() => setPref('safety')} /><Preference label="Circulars and published updates" detail="Notices, events and training" checked={pushPrefs.notices} onChange={() => setPref('notices')} /><Preference label="My report status" detail="Updates only for your reports" checked={pushPrefs.ownReports} onChange={() => setPref('ownReports')} /><Preference label="All vendor-site updates" detail="Opt in for this vendor only" checked={pushPrefs.allVendorSites} onChange={() => setPref('allVendorSites')} /><Preference label="Hide details on lock screen" detail="Recommended for privacy" checked={pushPrefs.hideLockScreen} onChange={() => setPref('hideLockScreen')} /><button type="button" className="primary-button full-button" onClick={requestPushPermission}>{T('Allow notifications on this device')}</button></div></div>}

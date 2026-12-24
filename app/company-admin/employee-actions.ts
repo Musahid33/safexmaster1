@@ -45,6 +45,27 @@ export async function addEmployee(_previous: EmployeeFormState, form: FormData):
   return { error: '', success: `${name} (${code}) added.` };
 }
 
+/** Update only the selected employee in the verified admin's company. */
+export async function updateEmployeeDetails(_previous: EmployeeFormState, form: FormData): Promise<EmployeeFormState> {
+  const context = await requireAdminAccess();
+  const id = String(form.get('id') ?? '').trim();
+  const name = String(form.get('name') ?? '').trim();
+  const code = String(form.get('code') ?? '').trim().toUpperCase();
+  if (!context.activeCompanyId || !UUID_RE.test(id)) return { error: 'Invalid employee.', success: '' };
+  if (!validName(name)) return { error: "Enter the employee's full name.", success: '' };
+  if (!CODE_RE.test(code)) return { error: 'Employee code: 2–32 characters, letters/numbers/dash only.', success: '' };
+  try {
+    const { data, error } = await privilegedClient().from('users')
+      .update({ display_name: name, employee_code: code })
+      .eq('company_id', context.activeCompanyId).eq('id', id).select('id').maybeSingle();
+    if (error?.code === '23505') return { error: 'Employee code already exists.', success: '' };
+    if (error || !data) return { error: 'Employee not found or could not be updated.', success: '' };
+  } catch { return { error: 'Service is not available right now. Please try again later.', success: '' }; }
+  revalidatePath('/company-admin/employees');
+  revalidatePath('/company-admin/employee-passport');
+  return { error: '', success: 'Employee details updated.' };
+}
+
 export async function setEmployeeActive(form: FormData): Promise<void> {
   const context = await requireAdminAccess();
   const id = String(form.get('id') ?? '');
@@ -152,4 +173,55 @@ export async function bulkAddEmployees(rows: BulkRow[]): Promise<BulkImportState
     if (added > 0) revalidatePath('/company-admin/employees');
     return { error: '', added, failures };
   } catch { return { ...empty, error: 'Service is not available right now. Please try again later.' }; }
+}
+
+/** CSV updates use the existing code as an identifier; they never create employees or change codes. */
+export async function bulkUpdateEmployeeNames(rows: { code: string; name: string }[]): Promise<{ error: string; updated: number; failures: { line: number; code: string; reason: string }[] }> {
+  const context = await requireAdminAccess();
+  const result = { error: '', updated: 0, failures: [] as { line: number; code: string; reason: string }[] };
+  if (!context.activeCompanyId) return { ...result, error: 'Company is not connected yet.' };
+  if (!Array.isArray(rows) || !rows.length || rows.length > MAX_BULK_ROWS) return { ...result, error: `Provide 1–${MAX_BULK_ROWS} rows.` };
+  const codes = new Map<string, number>();
+  for (const row of rows) {
+    const code = typeof row?.code === 'string' ? row.code.trim().toUpperCase() : '';
+    codes.set(code, (codes.get(code) ?? 0) + 1);
+  }
+  try {
+    const db = privilegedClient();
+    for (const [index, row] of rows.entries()) {
+      const code = typeof row?.code === 'string' ? row.code.trim().toUpperCase() : '';
+      const name = typeof row?.name === 'string' ? row.name.trim() : '';
+      let reason = '';
+      if (!CODE_RE.test(code)) reason = 'Invalid employee code.';
+      else if ((codes.get(code) ?? 0) > 1) reason = 'Duplicate code in file; no matching rows updated.';
+      else if (!validName(name)) reason = 'Invalid name.';
+      if (reason) { result.failures.push({ line: index + 2, code, reason }); continue; }
+      const { data, error } = await db.from('users').update({ display_name: name })
+        .eq('company_id', context.activeCompanyId).eq('employee_code', code).select('id').maybeSingle();
+      if (error || !data) result.failures.push({ line: index + 2, code, reason: error ? 'Update failed.' : 'Employee code not found.' });
+      else result.updated++;
+    }
+    if (result.updated) { revalidatePath('/company-admin/employees'); revalidatePath('/company-admin/employee-passport'); }
+    return result;
+  } catch { return { ...result, error: 'Service unavailable. Some earlier rows may have been updated; review results before retrying.' }; }
+}
+
+/** These fields are admin-only. Employee personal records are not modified here. */
+export async function updatePassportDetails(_previous: EmployeeFormState, form: FormData): Promise<EmployeeFormState> {
+  const context = await requireAdminAccess();
+  const id = String(form.get('id') ?? '').trim();
+  const designation = String(form.get('designation') ?? '').trim();
+  const skillGrade = String(form.get('skill_grade') ?? '').trim();
+  const validUntil = String(form.get('valid_until') ?? '').trim();
+  if (!context.activeCompanyId || !UUID_RE.test(id)) return { error: 'Invalid employee.', success: '' };
+  if (designation.length > 120 || skillGrade.length > 80) return { error: 'Passport fields are too long.', success: '' };
+  if (validUntil && (!/^\d{4}-\d{2}-\d{2}$/.test(validUntil) || Number.isNaN(Date.parse(validUntil)) || new Date(validUntil).toISOString().slice(0, 10) !== validUntil)) return { error: 'Invalid validity date.', success: '' };
+  try {
+    const { data, error } = await privilegedClient().from('users').update({
+      passport_designation: designation || null, passport_skill_grade: skillGrade || null, passport_valid_until: validUntil || null
+    }).eq('company_id', context.activeCompanyId).eq('id', id).select('id').maybeSingle();
+    if (error || !data) return { error: 'Could not update passport. Check that the database is ready and the employee exists.', success: '' };
+  } catch { return { error: 'Service is not available right now.', success: '' }; }
+  revalidatePath('/company-admin/employee-passport');
+  return { error: '', success: 'Passport details updated.' };
 }

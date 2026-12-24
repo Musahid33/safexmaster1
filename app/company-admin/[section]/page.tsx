@@ -1,3 +1,5 @@
+import { addonEnabled } from '@/lib/server/addons';
+import { redirect } from 'next/navigation';
 import { GlobalExpiryAlerts } from '../components/GlobalExpiryAlerts';
 import { loadExpiryRecords } from '@/lib/server/expiry-records';
 import { cookies } from 'next/headers';
@@ -46,7 +48,11 @@ export default async function CompanySection({ params, searchParams }: { params:
   const availableLocations = await loadLocations(companyId);
   const locationId = availableLocations?.some(l => l.active && l.id === requestedLocation) ? requestedLocation! : null;
 
-  if (section === 'global-expiry-alerts') return <GlobalExpiryAlerts rows={await loadExpiryRecords(companyId, locationId)} locations={(availableLocations ?? []).filter(l => l.active).map(l => ({ id: l.id, name: l.name }))} />;
+  if (section === 'salary-management') redirect('/salary-management/login');
+  if (section === 'global-expiry-alerts') {
+    if (!await addonEnabled(companyId, 'notification_engine')) return <section className="owner-card"><div className="owner-empty"><h3>Notification and Alert Engine is locked</h3><p>Contact the platform administrator to enable this add-on.</p></div></section>;
+    return <GlobalExpiryAlerts rows={await loadExpiryRecords(companyId, locationId)} locations={(availableLocations ?? []).filter(l => l.active).map(l => ({ id: l.id, name: l.name }))} />;
+  }
 
   if (page.kind === 'dashboard') {
     const data = await loadDashboard(companyId, locationId);

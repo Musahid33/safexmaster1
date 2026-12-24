@@ -29,3 +29,9 @@ test('without a gateway the private section cannot be opened (fails closed)', ()
   const gateway = undefined;
   assert.equal(typeof gateway !== 'undefined' && gateway !== null, false);
 });
+
+test('personal PIN must be exactly four digits, including leading zeroes', async () => {
+  const { validPersonalPin } = await import('../lib/private-access.ts');
+  for (const value of ['0000', '1234']) assert.equal(validPersonalPin(value), true);
+  for (const value of ['', '123', '12345', '12a4', ' 1234']) assert.equal(validPersonalPin(value), false);
+});

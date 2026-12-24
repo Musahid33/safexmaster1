@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parsePublicPortal, parseSiteStats, validPortalSlug } from '../lib/public-portal.ts';
+import { parsePublicPortal, parseSiteStats, validPortalSlug, publicLogoUrl } from '../lib/public-portal.ts';
 import { initialSiteId } from '../lib/site-selection.ts';
 
 const portal = { companyId: 'f7bd5225-6bf6-49ec-a9d0-92bbc8f974c3', companySlug: 'company-a', companyName: 'Company A', sites: [{ id: 'c825bc68-6300-48b0-bf69-7858587d19bc', name: 'Site A', region: '', sosNumber: null }] };
@@ -36,4 +36,14 @@ test('site stats are kept per site and malformed counters are dropped, never fat
   assert.equal(parseSiteStats({ daysWithoutInjury: null, nearMissCount: 0, safetyObservationCount: 0, trainingCount: 0 })?.daysWithoutInjury, null);
   assert.equal(parseSiteStats({ daysWithoutInjury: 3.5, nearMissCount: 0, safetyObservationCount: 0, trainingCount: 0 }), null);
   assert.equal(parseSiteStats({ daysWithoutInjury: 0, nearMissCount: 2 ** 40, safetyObservationCount: 0, trainingCount: 0 }), null);
+});
+
+
+test('public company profile is tenant-scoped, optional and logo URL is safe', () => {
+  const result = parsePublicPortal({ ...portal, profile: { shortName: '  COA ', logoPath: 'https://assets.example/logo.png', about: 'About A', services: 'Safety\nTraining', address: ' Address A ', email: 'contact@example.com', mobile: '1234567890' } }, 'company-a');
+  assert.deepEqual(result?.profile, { shortName: 'COA', logoPath: 'https://assets.example/logo.png', about: 'About A', services: 'Safety\nTraining', address: 'Address A', email: 'contact@example.com', mobile: '1234567890' });
+  assert.equal(parsePublicPortal(portal, 'company-a')?.profile, null);
+  for (const bad of ['javascript:alert(1)', 'data:image/png,x', '//evil.example/x', '/\\evil.example/x', 'http://evil.example/x']) assert.equal(publicLogoUrl(bad), null, bad);
+  assert.equal(publicLogoUrl('/company/logo.png'), '/company/logo.png');
+  assert.equal(publicLogoUrl('https://example.com/logo.png'), 'https://example.com/logo.png');
 });

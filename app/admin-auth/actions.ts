@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { cookies, headers } from 'next/headers';
 import { ACTIVE_COMPANY_COOKIE } from '@/lib/server/admin-guard';
 import { privilegedClient, sessionClient } from '@/lib/server/supabase-auth';
+import { clearSalaryCookies, salarySessionClient } from '@/lib/server/salary-auth';
 import { mayAccessAdmin, validAdminLogin } from '@/lib/admin-access';
 
 export type LoginState = { error: string };
@@ -68,6 +69,9 @@ async function login(form: FormData): Promise<LoginState> {
 }
 export async function companyLogin(_previous: LoginState, form: FormData) { return login(form); }
 export async function signOut() {
+  // Do not carry a salary session into the next Company Admin login on this browser.
+  try { await (await salarySessionClient()).auth.signOut(); } catch { /* Continue clearing company session. */ }
+  try { await clearSalaryCookies(); } catch { /* Continue clearing company session. */ }
   try { const client = await sessionClient(); await client.auth.signOut(); } catch { /* Clear local cookies even if the provider is unavailable. */ }
   try {
     const store = await cookies();

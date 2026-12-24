@@ -22,13 +22,14 @@ export type EmployeeDirectory = {
 };
 export type EmployeePassport = {
   employee: EmployeeRow;
+  details: { designation: string | null; skillGrade: string | null; validUntil: string | null };
   rewards: { id: string; title: string; description: string | null; locationName: string | null; createdAt: string }[];
 };
 
 type UserRow = {
   id: string; display_name: string | null; employee_code: string | null;
   location_id: string | null; department_id: string | null; active: boolean;
-  created_at: string; archived_at?: string | null;
+  created_at: string; archived_at?: string | null; passport_designation?: string | null; passport_skill_grade?: string | null; passport_valid_until?: string | null;
 };
 
 function mapEmployee(row: UserRow, locationName: Map<string, string>, departmentName: Map<string, string>): EmployeeRow {
@@ -103,7 +104,7 @@ export async function loadEmployeePassport(companyId: string | null, employeeId:
     const lookups = await loadLookups(db, companyId);
     if (!lookups) return null;
     const { data: rows, error } = await db.from('users')
-      .select('id, display_name, employee_code, location_id, department_id, active, archived_at, created_at')
+      .select('id, display_name, employee_code, location_id, department_id, active, archived_at, created_at, passport_designation, passport_skill_grade, passport_valid_until')
       .eq('company_id', companyId).eq('id', employeeId).limit(1);
     const row = (rows ?? [])[0] as UserRow | undefined;
     if (error || !row) return null;
@@ -116,6 +117,7 @@ export async function loadEmployeePassport(companyId: string | null, employeeId:
 
     return {
       employee: mapEmployee(row, locationName, departmentName),
+      details: { designation: row.passport_designation ?? null, skillGrade: row.passport_skill_grade ?? null, validUntil: row.passport_valid_until ?? null },
       rewards: (rewardRows ?? []).map((reward: { id: string; title: string; description: string | null; location_id: string | null; created_at: string }) => ({
         id: reward.id,
         title: reward.title,
