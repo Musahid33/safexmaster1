@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { ArrowLeft, Camera, ChevronRight, ImagePlus, Images, LockKeyhole, MapPin, RotateCcw, Search, Send, X } from 'lucide-react';
+import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
+import { ArrowLeft, ChevronRight, ImagePlus, LockKeyhole, MapPin, RotateCcw, Search, Send, X } from 'lucide-react';
 import type { EmployeeDirectory } from '@/lib/employee-directory';
 import type { Employee, HazardCategory, Language, ReportType, SeverityLevel, Site } from '@/lib/types';
 import { HAZARD_CATEGORIES, SEVERITY_LEVELS } from '@/lib/types';
@@ -154,8 +154,6 @@ export default function ReportWorkflow({ type, tenantId, site, directory, langua
   const [severity, setSeverity] = useState<Severity | ''>('');
   const [photo, setPhoto] = useState<File | null>(null);
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
-  const photoInputRef = useRef<HTMLInputElement>(null);
-  const cameraInputRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   /** True once a saved draft has been loaded, so the form can say the text was restored. */
@@ -312,8 +310,6 @@ export default function ReportWorkflow({ type, tenantId, site, directory, langua
 
   function clearPhoto() {
     setPhoto(null);
-    if (photoInputRef.current) photoInputRef.current.value = '';
-    if (cameraInputRef.current) cameraInputRef.current.value = '';
   }
 
   // Build one preview URL per selected file and revoke it when the file changes or the
@@ -507,17 +503,11 @@ export default function ReportWorkflow({ type, tenantId, site, directory, langua
 
         </>}
 
-        <span className="field-label">📷 {T('Attach Photo')} <span className="optional">{T('Optional')}</span></span>
-        <div className="photo-actions" role="group" aria-label={T('Camera or gallery')}>
-          <label className="upload-button photo-action">
-            <Camera size={18} aria-hidden="true" /><span>{T('Take photo')}</span>
-            <input ref={cameraInputRef} type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onChange={handlePhotoChange} />
-          </label>
-          <label className="upload-button photo-action">
-            <Images size={18} aria-hidden="true" /><span>{T('From gallery')}</span>
-            <input ref={photoInputRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={handlePhotoChange} />
-          </label>
-        </div>
+        <label className="upload-button photo-action">
+          <ImagePlus size={18} aria-hidden="true" /><span>{T('Attach photo (optional)')}</span>
+          {/* Leave capture unset so mobile browsers can offer both camera and gallery. */}
+          <input type="file" accept="image/*" onChange={handlePhotoChange} />
+        </label>
         <small className="field-help">{T('Camera or gallery')} · {T('Image only · maximum 12 MB')}</small>
         {photo && <div className="photo-preview">
           {photoPreview && <img src={photoPreview} alt={photo.name} />}
