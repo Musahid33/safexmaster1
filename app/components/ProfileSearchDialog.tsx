@@ -129,7 +129,7 @@ export default function ProfileSearchDialog({ site, sites, companyName, director
     {directoryMode && <div className={`directory-source ${directoryMode === 'unavailable' ? 'is-unavailable' : ''}`} role="status">
       <span className="directory-source-dot" aria-hidden="true" />
       <b>{SOURCE_LABEL[directoryMode]}</b>
-      {directoryMode !== 'unavailable' && <span>· {employeeCount.toLocaleString('en-IN')} active employees</span>}
+      {directoryMode !== 'unavailable' && employeeCount > 0 && <span>· {employeeCount.toLocaleString('en-IN')} active employees</span>}
       {directoryMode === 'unavailable' && <span>· {directoryReason ? UNAVAILABLE_HINT[directoryReason] : 'no employee source answered'}</span>}
     </div>}
   </div></div>;

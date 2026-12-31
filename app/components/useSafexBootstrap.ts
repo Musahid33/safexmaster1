@@ -5,6 +5,7 @@ import type { PublicCompanyProfile, PublicPortal } from '@/lib/public-portal';
 import type { PublicContent } from '@/lib/public-content';
 import { buildPortalView, sitesWithRules, type PortalView } from '@/lib/portal-view';
 import { MASTER_DIRECTORY, type EmployeeDirectory } from '@/lib/employee-directory';
+import { createPortalDirectory } from '@/lib/portal-client';
 import type { DirectoryUnavailableReason, Site } from '@/lib/types';
 
 export type DirectoryMode = 'supabase' | 'sheet' | 'unavailable';
@@ -36,7 +37,9 @@ export function useSafexBootstrap(): SafexBootstrap {
     return {
       ...PREVIEW, tenantId: portal.companyId, companySlug: portal.companySlug, companyName: portal.companyName,
       companyProfile: portal.profile, sites: sitesWithRules(portal.sites, content),
-      view: content ? buildPortalView(content) : null
+      view: content ? buildPortalView(content) : null,
+      // The company's own employee lookup; the server scopes every search to this company.
+      directory: createPortalDirectory(portal.companySlug), directoryMode: 'supabase'
     };
   }, [value]);
 }

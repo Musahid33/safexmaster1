@@ -124,6 +124,16 @@ test('public portal hero stats are aggregated per selected site only', async () 
     assert.deepEqual(byId[ids.site_a], { daysWithoutInjury: 358, nearMissCount: 2, safetyObservationCount: 1, trainingCount: 1 });
     assert.deepEqual(byId[ids.site_b], { daysWithoutInjury: 0, nearMissCount: 5, safetyObservationCount: 0, trainingCount: 3 });
     await db.exec('reset role');
+
+    // UC / UA reports are observations, and "All locations" training counts at every site.
+    // Old reports still count: the counters cover the site's whole history.
+    await db.query("insert into public.reports(company_id,location_id,type,description,created_at) values ($1,$2,'Unsafe Condition','uc1',now() - interval '3 years'),($1,$2,'Unsafe Act','ua1',now()),($1,$2,'Feedback','fb1',now()),($1,$3,'Unsafe Act','ua-b1',now())", [ids.company, ids.site_a, ids.site_b]);
+    await db.query("insert into public.training(company_id,location_id,title,status) values ($1,null,'Company-wide induction','published'),($1,null,'Company-wide draft','draft')", [ids.company]);
+    await db.exec('set role anon');
+    const after = Object.fromEntries((await db.query("select public.get_public_portal('company-a') as portal")).rows[0].portal.sites.map((site) => [site.id, site.stats]));
+    assert.deepEqual(after[ids.site_a], { daysWithoutInjury: 358, nearMissCount: 2, safetyObservationCount: 3, trainingCount: 2 });
+    assert.deepEqual(after[ids.site_b], { daysWithoutInjury: 0, nearMissCount: 5, safetyObservationCount: 1, trainingCount: 4 });
+    await db.exec('reset role');
   } finally { await db.close(); }
 });
 
@@ -192,6 +202,48 @@ test('public portal content returns only the requested company\'s published rows
     await db.query("update public.companies set status='suspended' where id=$1", [ids.a]);
     await db.exec('set role anon');
     assert.equal(await content('company-a'), null);
+    await db.exec('reset role');
+  } finally { await db.close(); }
+});
+
+test('a portal report is stored once per request, under its own company and site', async () => {
+  const db = await freshDatabase();
+  try {
+    const { rows: [ids] } = await db.query(`select gen_random_uuid() as a, gen_random_uuid() as b, gen_random_uuid() as site_a, gen_random_uuid() as site_b,
+      gen_random_uuid() as worker_a, gen_random_uuid() as worker_b, gen_random_uuid() as request`);
+    await db.query("insert into public.companies(id,name,slug,status) values ($1,'A','company-a','active'),($2,'B','company-b','active')", [ids.a, ids.b]);
+    await db.query("insert into public.locations(id,company_id,name) values ($1,$2,'Site A'),($3,$4,'Site B')", [ids.site_a, ids.a, ids.site_b, ids.b]);
+    await db.query("insert into public.users(id,company_id,display_name,employee_code,location_id) values ($1,$2,'Asha','E-1',$3),($4,$5,'Bina','E-1',$6)", [ids.worker_a, ids.a, ids.site_a, ids.worker_b, ids.b, ids.site_b]);
+
+    const insert = (company, site, request, extra = {}) => db.query(
+      `insert into public.reports(company_id,location_id,request_id,type,description,area,department,incident_at,immediate_action,severity,anonymous,reporter_name,reporter_user_id,visibility,photo_path)
+       values ($1,$2,$3,'Hazard','Loose guard rail','Workshop','Mining',now(),'Barricaded',$4,$5,$6,$7,$8,$9)`,
+      [company, site, request, extra.severity ?? '3', extra.anonymous ?? false, 'reporterName' in extra ? extra.reporterName : 'Asha', 'reporter' in extra ? extra.reporter : ids.worker_a, extra.visibility ?? 'safety', extra.photo ?? null]);
+
+    await insert(ids.a, ids.site_a, ids.request, { photo: `${ids.a}/${ids.request}.jpg` });
+    // The same request id again is a retry, not a second report.
+    await assert.rejects(insert(ids.a, ids.site_a, ids.request), /reports_company_request_idx/i);
+    // Another company may happen to use the same request id; the key is per company.
+    await insert(ids.b, ids.site_b, ids.request, { reporter: ids.worker_b, reporterName: 'Bina' });
+    // A report can only be filed against a site, and as an employee, of its own company.
+    await assert.rejects(insert(ids.a, ids.site_b, null), /foreign key/i);
+    await assert.rejects(insert(ids.a, ids.site_a, null, { reporter: ids.worker_b }), /reports_reporter_fkey/i);
+    // An anonymous report carries no reporter, by name or by id.
+    await assert.rejects(insert(ids.a, ids.site_a, null, { anonymous: true, reporterName: null }), /reports_anonymous_reporter_check/i);
+    await insert(ids.a, ids.site_a, null, { anonymous: true, reporterName: null, reporter: null, visibility: 'private' });
+    await assert.rejects(insert(ids.a, ids.site_a, null, { severity: '9' }), /reports_severity_check/i);
+    await assert.rejects(insert(ids.a, ids.site_a, null, { visibility: 'public' }), /reports_visibility_check/i);
+
+    const { rows } = await db.query('select company_id, location_id, area, department, severity, photo_path from public.reports where request_id = $1 order by reporter_name', [ids.request]);
+    assert.deepEqual(rows, [
+      { company_id: ids.a, location_id: ids.site_a, area: 'Workshop', department: 'Mining', severity: '3', photo_path: `${ids.a}/${ids.request}.jpg` },
+      { company_id: ids.b, location_id: ids.site_b, area: 'Workshop', department: 'Mining', severity: '3', photo_path: null }
+    ]);
+    // The console's report list reads these columns; they must exist.
+    await db.query('select id, type, category, title, description, severity, location_id, status, anonymous, reporter_name, created_at from public.reports limit 1');
+    await db.exec('set role anon');
+    await assert.rejects(db.query('select * from public.reports'), /permission denied/i);
+    await assert.rejects(db.query("insert into public.reports(company_id,location_id,type,description) values ($1,$2,'Hazard','x')", [ids.a, ids.site_a]), /permission denied/i);
     await db.exec('reset role');
   } finally { await db.close(); }
 });

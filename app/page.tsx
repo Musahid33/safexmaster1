@@ -10,7 +10,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type
 import { forSelectedSite, initialSiteId, siteStorageKey } from '@/lib/site-selection';
 import { DEMO_FEED, DEMO_RECOGNITIONS, DEMO_REPORTS, DEMO_SITES } from '@/lib/demo-fixture';
 import { portalName } from '@/lib/portal-branding';
-import { pendingReports, queueReport, syncQueuedReports, type ReportSender } from '@/lib/offline-report-queue';
+import { pendingReports, queueReport, syncQueuedReports, type QueuedReport, type ReportSender } from '@/lib/offline-report-queue';
+import { createReportSender } from '@/lib/report-pipeline';
+import { createPortalTransport } from '@/lib/portal-client';
 import { SAFETY_ALERTS, SAFETY_ALERT_FILTERS, type SafetyAlert, type SafetyAlertCategory } from '@/lib/safety-alerts';
 import { APP_FEATURES, brandingFor } from '@/lib/app-config';
 import { telHref } from '@/lib/emergency';
@@ -34,9 +36,9 @@ import type { ReportType, Site } from '@/lib/types';
 import { forSite } from '@/lib/public-content';
 import type { TrainingCatalog } from '@/lib/training';
 
-// No server is connected in the UI preview. A future sender must use the queue ID
-// as an idempotency key and acknowledge only after the tenant-scoped report is saved.
-const REPORT_SENDER: ReportSender | null = null;
+// Reports are sent by the company portal's own sender (see `reportSender` in SafexHome). The
+// queue ID is the idempotency key, and a report leaves the device only once the server has
+// acknowledged storing it for that company.
 
 // Stable empty lists, so memoised site filters do not re-run on every render.
 const NO_FEED: HomeFeedItem[] = [];
@@ -111,6 +113,9 @@ export default function SafexHome() {
   const [reportOrigin, setReportOrigin] = useState<'home' | 'picker'>('home');
   // Events, circulars and notices published by the company whose portal this is. Without a
   // company in the URL (`view` is null) every list keeps its empty state.
+  // With a company in the URL, reports go to that company's intake. Without one there is
+  // nowhere to send them, so they stay on the device.
+  const reportSender = useMemo<ReportSender | null>(() => companySlug ? createReportSender(createPortalTransport(companySlug)) : null, [companySlug]);
   const displaySites = demoMode ? DEMO_SITES : sites;
   const displayFeed = demoMode ? DEMO_FEED : view?.feed ?? NO_FEED;
   const [siteId, setSiteId] = useState('');
@@ -252,7 +257,7 @@ export default function SafexHome() {
       if (running) return;
       running = true;
       try {
-        if (REPORT_SENDER && navigator.onLine) await syncQueuedReports(tenantId!, REPORT_SENDER);
+        if (reportSender && navigator.onLine) await syncQueuedReports(tenantId!, reportSender);
         const entries = await pendingReports(tenantId!);
         if (active) setPendingReportCount(entries.length);
       } catch { if (active) setPendingReportCount(null); }
@@ -261,7 +266,7 @@ export default function SafexHome() {
     void refreshQueue();
     window.addEventListener('online', refreshQueue);
     return () => { active = false; window.removeEventListener('online', refreshQueue); };
-  }, [tenantId]);
+  }, [tenantId, reportSender]);
 
   useEffect(() => { document.title = appName; }, [appName]);
 
@@ -442,13 +447,18 @@ export default function SafexHome() {
 
   async function submitReport(data: ReportSubmission) {
     if (!tenantId || !currentSite) throw new Error('Reports cannot be saved until company and site data are connected.');
-    await queueReport(tenantId, currentSite.id, data);
+    // Saved on the device first, always under the selected site, so nothing is lost offline.
+    const queued = await queueReport(tenantId, currentSite.id, data);
     setReportType(null);
-    setToast({ key: 'Saved on this device. Not sent to the server.' });
-    // Once a server sender is configured, retry when online; records remain until acknowledged.
-    if (REPORT_SENDER && navigator.onLine) await syncQueuedReports(tenantId, REPORT_SENDER);
-    try { setPendingReportCount((await pendingReports(tenantId)).length); }
-    catch { setPendingReportCount(null); }
+    // Then sent; the device keeps its copy until the server acknowledges storing it.
+    if (reportSender && navigator.onLine) await syncQueuedReports(tenantId, reportSender);
+    let pending: QueuedReport[] | null = null;
+    try { pending = await pendingReports(tenantId); } catch { /* count unknown; the report itself is saved */ }
+    setPendingReportCount(pending ? pending.length : null);
+    const stillQueued = !pending || pending.some((entry) => entry.id === queued.id);
+    setToast({ key: !reportSender ? 'Saved on this device. Not sent to the server.'
+      : stillQueued ? 'Saved on this device. It will be sent when the connection is available.'
+        : 'Report sent to the safety team.' });
   }
 
   async function requestPushPermission() {
@@ -487,6 +497,15 @@ export default function SafexHome() {
   const nextEventMonth = nextEventDate ? new Intl.DateTimeFormat(locale, { timeZone: APP_TIME_ZONE, month: 'short' }).format(nextEventDate).replace('.', '').toLocaleUpperCase(locale) : '';
   const nextEventStatus = nextUpcomingEvent ? getUpcomingEventStatus(nextUpcomingEvent.date) : null;
 
+  // The strip above the header appears only when there is something the worker should know:
+  // no company in the URL, content that failed to load, or reports not yet delivered.
+  const statusNotice = !tenantId
+    ? 'UI preview only · No live data or server report submissions'
+    : [
+      view ? '' : 'Company content could not be loaded',
+      pendingReportCount ? `${pendingReportCount} report(s) saved on this device, waiting to be sent` : ''
+    ].filter(Boolean).join(' · ');
+
   const siteSelectionDialog = siteReady && siteDialog ? (
     <div className="overlay site-overlay" role="dialog" aria-modal="true" aria-labelledby="site-title"><div className="modal site-modal">{(currentSite || displaySites.length === 0) && <div className="site-modal-actions"><button className="close-button" type="button" onClick={() => setSiteDialog(false)} aria-label={T('Close site selection')}><X /></button></div>}<LanguageStrip language={language} onChange={setLanguage} className="site-language-strip" /><span className="eyebrow">{T('SITE SELECTION')}</span><h2 id="site-title">{T('sitePrompt')}</h2><p>{T('Select your work site. Your choice will be remembered on this device and can be changed later.')}</p>{displaySites.length === 0
               ? <div className="inline-notice warning">{T('No sites are connected in this UI preview.')}</div>
@@ -495,7 +514,7 @@ export default function SafexHome() {
 
   return (
     <div className="safex-app">
-      <div role="status" style={{ background: "#fff4d6", color: "#513900", textAlign: "center", padding: "8px 12px", fontSize: 13 }}>{tenantId ? (view ? 'Reports are saved on this device only · They are not sent to the safety team yet' : 'Company content could not be loaded · Reports are saved on this device only') : 'UI preview only · No live data or server report submissions'}{pendingReportCount ? ` · ${pendingReportCount} report(s) saved on this device, not sent` : ''}</div>
+      {statusNotice && <div role="status" style={{ background: "#fff4d6", color: "#513900", textAlign: "center", padding: "8px 12px", fontSize: 13 }}>{statusNotice}</div>}
       {demoMode && <div role="status" className="demo-ribbon">DEMO MODE · sample sites, stats, events &amp; reports (temporary — removed before production)</div>}
       <div className="site-header-shell">
         <header className="topbar">
