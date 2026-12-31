@@ -1,5 +1,6 @@
 import type { EmployeeDirectory } from './employee-directory';
 import type { ReportEnvelope, ReportTransport } from './report-pipeline';
+import type { ReportFeed } from './report-feed';
 import type { Employee } from './types';
 
 /**
@@ -48,6 +49,25 @@ export function createPortalDirectory(slug: string, fetcher: Fetch = fetch): Emp
       const matches = await lookup(siteId ? { site: siteId, no: employeeNo.trim() } : { no: employeeNo.trim() }, signal);
       return matches[0] ?? null;
     }
+  };
+}
+
+export type ReportFeedLoader = (siteId: string, offset: number) => Promise<ReportFeed>;
+
+/**
+ * Reads the company's shared safety feed for View Reports. `siteId` '' means every location.
+ * `parse` checks the answer (see `parseReportFeed`). Throws when the feed cannot be read, so
+ * the screen shows an error rather than "no reports".
+ */
+export function createPortalReportFeed(slug: string, parse: (value: unknown) => ReportFeed | null, fetcher: Fetch = fetch): ReportFeedLoader {
+  const url = endpoint(slug, 'reports');
+  return async (siteId, offset) => {
+    const params = new URLSearchParams({ offset: String(offset) });
+    if (siteId) params.set('site', siteId);
+    const response = await fetcher(`${url}?${params}`, { cache: 'no-store', headers: { Accept: 'application/json' } });
+    const feed = response.ok ? parse(await response.json()) : null;
+    if (!feed) throw new Error('Reports could not be loaded.');
+    return feed;
   };
 }
 

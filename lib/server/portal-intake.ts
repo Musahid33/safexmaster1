@@ -3,6 +3,7 @@ import { createHmac } from 'node:crypto';
 import { privilegedClient } from './supabase-auth';
 import { MAX_PHOTO_BYTES, REPORT_PHOTO_BUCKET, reportPhotoPath, sniffPhotoType } from '@/lib/reporting/photo';
 import type { AcceptedReport, ReportAuthority, ReportRepository } from '@/lib/reporting/receive';
+import { FEED_PAGE_SIZE, parseStoredFeed, type ReportFeed } from '@/lib/report-feed';
 import type { PublicPortal } from '@/lib/public-portal';
 import type { Employee } from '@/lib/types';
 
@@ -113,6 +114,35 @@ export function reportAuthority(db: Db, portal: PublicPortal): ReportAuthority {
       if (error) throw new Error('Reporter check failed');
       return (data ?? []).length === 1;
     }
+  };
+}
+
+/** How long a photo link in the feed works. The screen offers Refresh once it has expired. */
+const PHOTO_LINK_SECONDS = 600;
+
+/**
+ * One page of the company's shared safety feed for View Reports: every active site, or one.
+ * The database function decides what is shared (safety types only, this company only); the
+ * result is checked again here, and each photo path is exchanged for a short-lived link.
+ */
+export async function loadReportFeed(db: Db, portal: PublicPortal, siteId: string | null, offset: number): Promise<ReportFeed> {
+  const { data, error } = await db.rpc('get_public_report_feed', {
+    p_slug: portal.companySlug, p_location: siteId, p_offset: offset, p_limit: FEED_PAGE_SIZE
+  });
+  if (error) throw new Error('Report feed failed');
+  const stored = parseStoredFeed(data, portal.companyId, portal.sites.map((site) => site.id));
+  if (!stored) throw new Error('Report feed failed');
+
+  const paths = stored.reports.flatMap((entry) => (entry.photoPath ? [entry.photoPath] : []));
+  const links = new Map<string, string>();
+  if (paths.length > 0) {
+    // A photo that cannot be signed just shows as expired; the report itself still lists.
+    const signed = await db.storage.from(REPORT_PHOTO_BUCKET).createSignedUrls(paths, PHOTO_LINK_SECONDS);
+    for (const item of signed.data ?? []) if (item.path && item.signedUrl && !item.error) links.set(item.path, item.signedUrl);
+  }
+  return {
+    total: stored.total,
+    reports: stored.reports.map(({ report, photoPath }) => ({ ...report, photoUrl: (photoPath && links.get(photoPath)) || null }))
   };
 }
 

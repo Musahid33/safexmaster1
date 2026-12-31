@@ -248,6 +248,87 @@ test('a portal report is stored once per request, under its own company and site
   } finally { await db.close(); }
 });
 
+test('View Reports reads only shared safety reports of the company in the URL', async () => {
+  const db = await freshDatabase();
+  try {
+    const { rows: [ids] } = await db.query(`select gen_random_uuid() as a, gen_random_uuid() as b, gen_random_uuid() as site_a1, gen_random_uuid() as site_a2,
+      gen_random_uuid() as site_closed, gen_random_uuid() as site_b`);
+    await db.query("insert into public.companies(id,name,slug,status) values ($1,'A','company-a','active'),($2,'B','company-b','active')", [ids.a, ids.b]);
+    await db.query('insert into public.company_settings(company_id,public_portal_enabled) values ($1,true),($2,true) on conflict (company_id) do update set public_portal_enabled = true', [ids.a, ids.b]);
+    await db.query("insert into public.locations(id,company_id,name,active) values ($1,$2,'A One',true),($3,$2,'A Two',true),($4,$2,'A Closed',false),($5,$6,'B One',true)",
+      [ids.site_a1, ids.a, ids.site_a2, ids.site_closed, ids.site_b, ids.b]);
+    const add = (company, site, type, description, age, extra = {}) => db.query(
+      `insert into public.reports(company_id,location_id,type,description,created_at,visibility,anonymous,reporter_name,photo_path,status)
+       values ($1,$2,$3,$4,now() - ($5 || ' minutes')::interval,$6,$7,$8,$9,$10)`,
+      [company, site, type, description, String(age), extra.visibility ?? 'safety', extra.anonymous ?? false, 'name' in extra ? extra.name : 'Asha', extra.photo ?? null, extra.status ?? 'open']);
+
+    await add(ids.a, ids.site_a1, 'Near Miss', 'nm-a1', 5, { photo: 'p/1.jpg' });
+    await add(ids.a, ids.site_a2, 'Hazard', 'hz-a2', 4, { status: 'closed' });
+    await add(ids.a, ids.site_a1, 'Unsafe Act', 'ua-a1', 3, { anonymous: true, name: null });
+    await add(ids.a, ids.site_a1, 'Unsafe Condition', 'uc-a1', 2);
+    await add(ids.a, ids.site_a2, 'Safety Observation', 'so-a2', 1);
+    // None of these may ever be listed.
+    for (const type of ['Grievance', 'Speak Up', 'Suggestion', 'Feedback']) {
+      await add(ids.a, ids.site_a1, type, `private-${type}`, 0, { visibility: 'private' });
+      // Stored before the visibility column existed: still private by type.
+      await add(ids.a, ids.site_a1, type, `legacy-${type}`, 0);
+    }
+    await add(ids.a, ids.site_a1, 'Near Miss', 'marked-private', 0, { visibility: 'private' });
+    await add(ids.a, ids.site_closed, 'Near Miss', 'closed-site', 0);
+    await add(ids.b, ids.site_b, 'Near Miss', 'nm-b', 0, { name: 'Bina' });
+
+    const feed = async (slug, site = null, offset = 0, limit = 100) =>
+      (await db.query('select public.get_public_report_feed($1,$2,$3,$4) as feed', [slug, site, offset, limit])).rows[0].feed;
+
+    // All locations, newest first.
+    const all = await feed('company-a');
+    assert.equal(all.companyId, ids.a);
+    assert.equal(all.total, 5);
+    assert.deepEqual(all.reports.map((r) => r.description), ['so-a2', 'uc-a1', 'ua-a1', 'hz-a2', 'nm-a1']);
+    assert.deepEqual(all.reports.map((r) => r.siteName), ['A Two', 'A One', 'A One', 'A Two', 'A One']);
+    assert.equal(all.reports[2].reporterName, null, 'an anonymous report carries no name');
+    assert.equal(all.reports[3].status, 'closed');
+    assert.equal(all.reports[4].photoPath, 'p/1.jpg');
+    assert.ok(!('reporterUserId' in all.reports[0]) && !('reporter_user_id' in all.reports[0]));
+
+    // One location.
+    const one = await feed('company-a', ids.site_a2);
+    assert.equal(one.total, 2);
+    assert.deepEqual(one.reports.map((r) => r.description), ['so-a2', 'hz-a2']);
+    // Another company's site, or a closed one, selects nothing rather than leaking.
+    assert.equal((await feed('company-a', ids.site_b)).total, 0);
+    assert.equal((await feed('company-a', ids.site_closed)).total, 0);
+
+    // Paging keeps the full total.
+    const page = await feed('company-a', null, 2, 2);
+    assert.equal(page.total, 5);
+    assert.deepEqual(page.reports.map((r) => r.description), ['ua-a1', 'hz-a2']);
+    assert.equal((await feed('company-a', null, -5, 100000)).reports.length, 5);
+
+    // The other company sees only its own.
+    const other = await feed('company-b');
+    assert.deepEqual(other.reports.map((r) => [r.description, r.reporterName]), [['nm-b', 'Bina']]);
+    assert.equal(await feed('no-such-company'), null);
+    assert.equal(await feed('COMPANY-A'), null);
+
+    // Names are in the result, so the browser roles cannot call it at all.
+    for (const role of ['anon', 'authenticated']) {
+      await db.exec(`set role ${role}`);
+      await assert.rejects(feed('company-a'), /permission denied/i);
+      await db.exec('reset role');
+    }
+    await db.exec('set role service_role');
+    assert.equal((await feed('company-a')).total, 5);
+    await db.exec('reset role');
+
+    // An unpublished or suspended company has no feed.
+    await db.query('update public.company_settings set public_portal_enabled = false where company_id = $1', [ids.a]);
+    assert.equal(await feed('company-a'), null);
+    await db.query("update public.companies set status = 'suspended' where id = $1", [ids.b]);
+    assert.equal(await feed('company-b'), null);
+  } finally { await db.close(); }
+});
+
 test('status constraints reject invalid values and stats indexes exist', async () => {
   const db = await freshDatabase();
   try {

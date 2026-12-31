@@ -1,5 +1,5 @@
 import { loadPublicPortal } from '@/lib/server/public-portal';
-import { clientAddress, intakeClient, reportAuthority, reportRepository, withinLimits } from '@/lib/server/portal-intake';
+import { clientAddress, intakeClient, loadReportFeed, reportAuthority, reportRepository, withinLimits } from '@/lib/server/portal-intake';
 import { MAX_PHOTO_BYTES } from '@/lib/reporting/photo';
 import { receiveReport } from '@/lib/reporting/receive';
 
@@ -10,6 +10,41 @@ const MAX_ENVELOPE_CHARS = 40_000;
 const MAX_BODY_BYTES = MAX_PHOTO_BYTES + 256 * 1024;
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } });
 const STATUS = { invalid: 400, unauthorized: 403, conflict: 409, unavailable: 503 } as const;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The company's shared safety feed for View Reports.
+ *
+ *   ?site=<site id>   one site; without it, every active site of the company
+ *   ?offset=<n>       how many reports the screen already has (pages of 100, newest first)
+ *
+ * The company comes from the URL. Only safety reports are returned — Grievance, Speak Up,
+ * Suggestion and Feedback are excluded in the database — with the reporter's name but never
+ * an Employee ID or contact detail. Public like the portal itself, so it is rate limited.
+ */
+export async function GET(request: Request, { params }: { params: Promise<{ company: string }> }) {
+  const { company } = await params;
+  const portal = await loadPublicPortal(company);
+  if (!portal) return json({ error: 'not_found' }, 404);
+
+  const url = new URL(request.url);
+  const site = url.searchParams.get('site') ?? '';
+  const offsetText = url.searchParams.get('offset') ?? '0';
+  if (site && (!UUID.test(site) || !portal.sites.some((item) => item.id === site))) return json({ error: 'invalid' }, 400);
+  if (!/^\d{1,6}$/.test(offsetText)) return json({ error: 'invalid' }, 400);
+
+  const db = intakeClient();
+  if (!db) return json({ error: 'unavailable' }, 503);
+  try {
+    const allowed = await withinLimits(db, [
+      [`portal-feed:${portal.companyId}`, 600, 60],
+      [`portal-feed:${portal.companyId}:${clientAddress(request)}`, 40, 60]
+    ]);
+    if (!allowed) return json({ error: 'rate_limited' }, 429);
+    return json(await loadReportFeed(db, portal, site || null, Number(offsetText)));
+  } catch { return json({ error: 'unavailable' }, 503); }
+}
 
 /**
  * Receives one report from the worker portal.
