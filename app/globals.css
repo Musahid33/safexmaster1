@@ -443,6 +443,9 @@ textarea.form-control { min-height: auto; resize: vertical; line-height: 1.5; }
 .life-rule-site-banner > span:last-child { display: grid; gap: 4px; }
 .life-rule-site-banner small { color: var(--muted); font-size: 8px; font-weight: 900; letter-spacing: .08em; }
 .life-rule-site-banner b { color: var(--text); font-size: 12px; }
+.life-rule-site-banner > span:last-child { flex: 1; min-width: 0; }
+.life-rule-site-select { width: 100%; min-height: 40px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); padding: 6px 10px; font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.life-rule-site-select:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .life-rule-placeholder { display: grid; justify-items: center; gap: 9px; margin-top: 12px; border: 1px dashed var(--line); border-radius: 13px; background: var(--surface); padding: 24px 18px; text-align: center; }
 .life-rule-placeholder > svg { color: var(--focus); }
 .life-rule-placeholder b { color: var(--text); font-size: 13px; }

@@ -124,7 +124,8 @@ export default function SafexHome() {
   const [siteDraft, setSiteDraft] = useState('');
   const [siteReturnPage, setSiteReturnPage] = useState<PageKey>('home');
   const [lifeRuleOpen, setLifeRuleOpen] = useState(false);
-  const [lifeRuleSite, setLifeRuleSite] = useState<Site | null>(null);
+  /** Location whose rules the popup shows. Looking at another location here does not change the selected site. */
+  const [lifeRuleSiteId, setLifeRuleSiteId] = useState<string | null>(null);
   const [reportType, setReportType] = useState<ReportType | null>(null);
   const [pendingReportCount, setPendingReportCount] = useState<number | null>(null);
   const [reportPickerOpen, setReportPickerOpen] = useState(false);
@@ -178,6 +179,7 @@ export default function SafexHome() {
   const sosDialHref = telHref(sosNumber);
   const isSingleSite = displaySites.length === 1;
   const selectedRules = currentSite?.lifeSavingRules ?? [];
+  const lifeRuleSite = displaySites.find((site) => site.id === lifeRuleSiteId) ?? null;
   // Hero counters come from the tenant data source for the selected site only.
   const siteStats = currentSite?.stats ?? null;
   const statFormatter = useMemo(() => new Intl.NumberFormat(locale), [locale]);
@@ -354,15 +356,16 @@ export default function SafexHome() {
     setSiteDraft(valid.id);
     try { if (tenantId) localStorage.setItem(siteStorageKey(tenantId), valid.id); } catch { /* Choice lasts only until this page is closed. */ }
     setLifeRuleOpen(false);
-    setLifeRuleSite(null);
+    setLifeRuleSiteId(null);
     setSosOpen(false);
     setSiteDialog(false);
     setPage(siteReturnPage);
     setToast({ key: 'Selected site {site}.', params: { site: valid.name } });
   }
 
+  /** Opens on the given (selected) location; the popup's own picker can then show another. */
   function openLifeRuleForSite(site: Site) {
-    setLifeRuleSite(site);
+    setLifeRuleSiteId(site.id);
     setLifeRuleOpen(true);
   }
 
@@ -731,7 +734,7 @@ export default function SafexHome() {
 
       {siteSelectionDialog}
 
-      {lifeRuleOpen && lifeRuleSite && <div className="overlay" role="dialog" aria-modal="true" aria-labelledby="life-rule-title"><div className="modal life-rule-modal"><div className="modal-header"><div><span className="eyebrow">{lifeRuleSite.name} · {T('LOCATION')}</span><h2 id="life-rule-title">{T('LIFE SAVING RULE')}</h2></div><button className="close-button" type="button" onClick={() => setLifeRuleOpen(false)} aria-label={T('Close Life Saving Rule')}><X /></button></div><div className="life-rule-site-banner"><span className="life-saving-icon"><ShieldAlert size={21} /></span><span><small>{T('SELECTED LOCATION')}</small><b>{lifeRuleSite.name}</b></span></div>{lifeRuleSite.lifeSavingRules?.length ? <ol className="life-rule-list">{lifeRuleSite.lifeSavingRules.map((rule, index) => <li key={`${index}-${rule.title}`}><span className="life-rule-number">{index + 1}</span><div><h3>{rule.title}</h3><p>{rule.text}</p></div></li>)}</ol> : <div className="inline-notice warning">{T('Life saving rules have not been configured for this site yet.')}</div>}<div className="life-rule-actions"><button className="primary-button" type="button" onClick={() => setLifeRuleOpen(false)}>{T('Close')}</button></div></div></div>}
+      {lifeRuleOpen && lifeRuleSite && <div className="overlay" role="dialog" aria-modal="true" aria-labelledby="life-rule-title"><div className="modal life-rule-modal"><div className="modal-header"><div><span className="eyebrow">{lifeRuleSite.name}</span><h2 id="life-rule-title">{T('LIFE SAVING RULE')}</h2></div><button className="close-button" type="button" onClick={() => setLifeRuleOpen(false)} aria-label={T('Close Life Saving Rule')}><X /></button></div><div className="life-rule-site-banner"><span className="life-saving-icon"><ShieldAlert size={21} /></span><span><small>{T('Life Saving Rules for')}</small>{displaySites.length > 1 ? <select className="life-rule-site-select" value={lifeRuleSite.id} onChange={(event) => setLifeRuleSiteId(event.target.value)} aria-label={T('Choose the site whose Life Saving Rules you want to view.')}>{displaySites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}</select> : <b>{lifeRuleSite.name}</b>}</span></div>{lifeRuleSite.lifeSavingRules?.length ? <ol className="life-rule-list">{lifeRuleSite.lifeSavingRules.map((rule, index) => <li key={`${index}-${rule.title}`}><span className="life-rule-number">{index + 1}</span><div><h3>{rule.title}</h3><p>{rule.text}</p></div></li>)}</ol> : <div className="inline-notice warning">{T('Life saving rules have not been configured for this site yet.')}</div>}<div className="life-rule-actions"><button className="primary-button" type="button" onClick={() => setLifeRuleOpen(false)}>{T('Close')}</button></div></div></div>}
 
       {feedbackChooserOpen && <div className="overlay" role="dialog" aria-modal="true" aria-labelledby="feedback-choice-title" onClick={(event) => { if (event.target === event.currentTarget) setFeedbackChooserOpen(false); }} onKeyDown={(event) => { if (event.key === 'Escape') setFeedbackChooserOpen(false); }}><div className="modal quick-concern-modal">
         <div className="modal-header"><div><span className="eyebrow">{T('SAFETY REPORT')}</span><h2 id="feedback-choice-title">{T('feedback')} & {T('suggestion')}</h2><p>{T('Choose what you would like to share.')}</p></div><button className="close-button" type="button" onClick={() => setFeedbackChooserOpen(false)} aria-label={T('Close report choices')}><X /></button></div>
