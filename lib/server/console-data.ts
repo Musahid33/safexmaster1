@@ -18,7 +18,15 @@ const FAMILY_TYPES: Record<Exclude<ReportFamily, 'all'>, string[]> = {
   'grievances-speak-up': ['Grievance', 'Speak Up']
 };
 
-export type TrainingRow = { id: string; title: string; contentType: string | null; locationName: string | null; status: string; createdAt: string };
+export type TrainingRow = {
+  id: string; title: string; kind: 'video' | 'module'; format: string | null;
+  resourceUrl: string | null; description: string | null; contentType: string | null;
+  status: string; createdAt: string;
+};
+export type TrainingRecordRow = {
+  id: string; employeeName: string; employeeCode: string; title: string; hours: number;
+  venue: string | null; trainer: string | null; heldOn: string; status: string; createdAt: string;
+};
 export type RewardRow = { id: string; title: string; description: string | null; recipientName: string | null; locationName: string | null; status: string; createdAt: string };
 export type EventRow = { id: string; title: string; description: string | null; locationName: string | null; startsAt: string | null; status: string; createdAt: string };
 export type CircularRow = { id: string; title: string; body: string | null; kind: string; published: boolean; createdAt: string };
@@ -69,22 +77,62 @@ export async function loadReports(companyId: string | null, family: ReportFamily
   } catch { return null; }
 }
 
-export async function loadTraining(companyId: string | null, locationId: string | null = null): Promise<TrainingRow[] | null> {
+/** Training material is company-wide: it is never filtered by the console's selected location. */
+export async function loadTraining(companyId: string | null): Promise<TrainingRow[] | null> {
   if (!companyId) return null;
   const db = client();
   if (!db) return null;
   try {
-    const names = await locationNames(db, companyId);
-    let query = db.from('training').select('id, title, content_type, location_id, status, created_at')
-      .eq('company_id', companyId).order('created_at', { ascending: false }).limit(200);
-    if (locationId) query = query.eq('location_id', locationId);
-    const { data, error } = await query;
+    const { data, error } = await db.from('training')
+      .select('id, title, kind, format, resource_url, description, content_type, status, created_at')
+      .eq('company_id', companyId).order('sort_order').order('created_at', { ascending: false }).limit(200);
     if (error) return null;
-    return (data ?? []).map((row: Record<string, unknown>) => ({
-      id: String(row.id), title: String(row.title), contentType: (row.content_type as string | null) ?? null,
-      locationName: row.location_id ? names.get(String(row.location_id)) ?? null : null,
-      status: String(row.status), createdAt: String(row.created_at)
-    }));
+    return (data ?? []).map((row: Record<string, unknown>) => {
+      const contentType = (row.content_type as string | null) ?? null;
+      // Older rows have no kind; a 'Video' content type still lists as a video.
+      const kind: 'video' | 'module' = row.kind === 'video' || row.kind === 'module'
+        ? row.kind
+        : (contentType ?? '').toLowerCase() === 'video' ? 'video' : 'module';
+      return {
+        id: String(row.id), title: String(row.title), kind,
+        format: (row.format as string | null) ?? null,
+        resourceUrl: (row.resource_url as string | null) ?? null,
+        description: (row.description as string | null) ?? null,
+        contentType, status: String(row.status), createdAt: String(row.created_at)
+      };
+    });
+  } catch { return null; }
+}
+
+/** Every employee training record of the company, newest first, with the employee's badge details. */
+export async function loadTrainingRecords(companyId: string | null): Promise<TrainingRecordRow[] | null> {
+  if (!companyId) return null;
+  const db = client();
+  if (!db) return null;
+  try {
+    const { data, error } = await db.from('training_records')
+      .select('id, user_id, title, hours, venue, trainer, held_on, status, created_at')
+      .eq('company_id', companyId).order('held_on', { ascending: false }).order('created_at', { ascending: false }).limit(500);
+    if (error) return null;
+    const { data: userRows } = await db.from('users').select('id, display_name, employee_code').eq('company_id', companyId);
+    const people = new Map((userRows ?? []).map((u: Record<string, unknown>) => [String(u.id), {
+      name: ((u.display_name as string | null) ?? '').trim(), code: ((u.employee_code as string | null) ?? '').trim()
+    }]));
+    return (data ?? []).map((row: Record<string, unknown>) => {
+      const person = people.get(String(row.user_id));
+      return {
+        id: String(row.id),
+        employeeName: person?.name || '—',
+        employeeCode: person?.code || '—',
+        title: String(row.title),
+        hours: Number(row.hours ?? 0),
+        venue: (row.venue as string | null) ?? null,
+        trainer: (row.trainer as string | null) ?? null,
+        heldOn: String(row.held_on ?? '').slice(0, 10),
+        status: String(row.status),
+        createdAt: String(row.created_at)
+      };
+    });
   } catch { return null; }
 }
 

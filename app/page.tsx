@@ -1,7 +1,7 @@
 'use client';
 
 import {
-  AlertTriangle, ArrowLeft, Bell, BookOpen, CalendarCheck, CalendarDays, ChevronDown, ChevronRight, Clock3,
+  AlertTriangle, ArrowLeft, Bell, BookOpen, CalendarCheck, CalendarDays, CalendarRange, ChevronDown, ChevronRight, Clock3,
   Eye, FileText, FolderOpen, Globe2, GraduationCap, Home, Lightbulb, LockKeyhole, MapPin,
   Mic, MoreHorizontal, Palette, PhoneCall, Shield, ShieldAlert,
   Smartphone, UserRound, X, Zap, MessageSquare
@@ -14,6 +14,7 @@ import { pendingReports, queueReport, syncQueuedReports, type QueuedReport, type
 import { createReportSender } from '@/lib/report-pipeline';
 import { createPortalTransport } from '@/lib/portal-client';
 import { SAFETY_ALERTS, SAFETY_ALERT_FILTERS, type SafetyAlert, type SafetyAlertCategory } from '@/lib/safety-alerts';
+import { currentAlertMonth, filterSafetyAlerts, type SafetyAlertDateFilter } from '@/lib/safety-alert-filter';
 import { APP_FEATURES, brandingFor } from '@/lib/app-config';
 import { telHref } from '@/lib/emergency';
 import { LANGUAGES, LANGUAGE_LOCALE } from '@/lib/i18n';
@@ -26,7 +27,7 @@ import ProfileSearchDialog from './components/ProfileSearchDialog';
 import { DocumentVaultGrid, type VaultCategoryId, type VaultDocument } from './components/DocumentVault';
 import { VaultShelf } from './components/VaultShelf';
 import LoggedReports from './components/LoggedReports';
-import RewardCarousel, { type RecognitionGalleryItem } from './components/RewardCarousel';
+import RewardCarousel, { RewardsGalleryPage, type RecognitionGalleryItem } from './components/RewardCarousel';
 import { FeedArchivePage, HomeFeedDetailDialog } from './components/HomeFeedViews';
 import { CompanyBrandMark } from './components/CompanyBrandMark';
 import { useSafexBootstrap } from './components/useSafexBootstrap';
@@ -44,7 +45,7 @@ import type { TrainingCatalog } from '@/lib/training';
 const NO_FEED: HomeFeedItem[] = [];
 const NO_DOCUMENTS: VaultDocument[] = [];
 
-type PageKey = 'home' | 'reports' | 'alerts' | 'events' | 'circulars' | 'updates' | 'training' | 'more' | 'appearance' | 'install' | 'library' | 'company' | 'account' | 'aboutApp';
+type PageKey = 'home' | 'reports' | 'alerts' | 'events' | 'circulars' | 'updates' | 'training' | 'rewards' | 'more' | 'appearance' | 'install' | 'library' | 'company' | 'account' | 'aboutApp';
 type InstallPromptEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }> };
 type UiMessage = { key: string; params?: Record<string, string | number>; report?: { type: ReportType; category: string | null } };
 
@@ -134,13 +135,14 @@ export default function SafexHome() {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [safetyAlertsOpen, setSafetyAlertsOpen] = useState(false);
   const [safetyAlertFilter, setSafetyAlertFilter] = useState<'All' | SafetyAlertCategory>('All');
+  const [safetyAlertDateFilter, setSafetyAlertDateFilter] = useState<SafetyAlertDateFilter>({ mode: 'all' });
   const [expandedSafetyAlertId, setExpandedSafetyAlertId] = useState<string | null>(null);
   const [sosOpen, setSosOpen] = useState(false);
   const [profileSearchOpen, setProfileSearchOpen] = useState(false);
   const [qrEmployeeId, setQrEmployeeId] = useState<string | null>(null);
   const [moreInfoKind, setMoreInfoKind] = useState<MoreInfoKind | null>(null);
   const [notificationPermission, setNotificationPermission] = useState('not requested');
-  const [pushPrefs, setPushPrefs] = useState({ safety: true, notices: true, training: true, ownReports: true, allVendorSites: false, hideLockScreen: true });
+  const [pushPrefs, setPushPrefs] = useState({ safety: true, notices: true, training: true, ownReports: true });
   const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null);
   const [installMessage, setInstallMessage] = useState<UiMessage | null>(null);
   const [toast, setToast] = useState<UiMessage | null>(null);
@@ -158,22 +160,26 @@ export default function SafexHome() {
 
   const currentSite = displaySites.find((site) => site.id === siteId) ?? null;
   // Company content narrowed to the selected site: company-wide rows plus that site's own.
-  /** Alerts published from the console. Falls back to the (empty) built-in list when not connected. */
-  const publishedAlerts = useMemo<SafetyAlert[]>(() => view ? forSite(view.alerts, currentSite?.id) : SAFETY_ALERTS, [view, currentSite?.id]);
-  const vaultDocuments = useMemo<VaultDocument[]>(() => view ? forSite(view.documents, currentSite?.id) : NO_DOCUMENTS, [view, currentSite?.id]);
-  const trainingCatalog = useMemo<TrainingCatalog>(() => view ? forSite(view.training, currentSite?.id) : null, [view, currentSite?.id]);
+  /** Every published alert of this company, across all sites. Falls back to the (empty) built-in list when not connected. */
+  const publishedAlerts = useMemo<SafetyAlert[]>(() => view ? view.alerts : SAFETY_ALERTS, [view]);
+  // Document vault is company-wide by default; each shelf filters by location, department and (for risk assessments) SOP.
+  const vaultDocuments = useMemo<VaultDocument[]>(() => view ? view.documents : NO_DOCUMENTS, [view]);
+  // Training material is company-wide: it is never narrowed to the selected site.
+  const trainingCatalog = useMemo<TrainingCatalog>(() => view ? view.training : null, [view]);
   // Events / Circulars / Notices follow the selected site. Items without a site tag are
   // company-wide and appear everywhere; tagged items show only for their site.
   const siteFeed = useMemo(
     () => displayFeed.filter((item) => !item.siteId || item.siteId === currentSite?.id),
     [displayFeed, currentSite?.id]
   );
+  /** Home module shows the single next upcoming event of the selected site (plus company-wide events). */
   const nextUpcomingEvent = useMemo(() => siteFeed
     .filter((item) => item.type === 'Event' && new Date(item.date).getTime() >= Date.now())
     .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())[0] ?? null, [siteFeed]);
-  const filteredSafetyAlerts = useMemo(() => publishedAlerts
-    .filter((alert) => safetyAlertFilter === 'All' || alert.category === safetyAlertFilter)
-    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()), [publishedAlerts, safetyAlertFilter]);
+  const filteredSafetyAlerts = useMemo(
+    () => filterSafetyAlerts(publishedAlerts, safetyAlertFilter, safetyAlertDateFilter),
+    [publishedAlerts, safetyAlertFilter, safetyAlertDateFilter]
+  );
   // The selected tenant/site supplies this number; never substitute another tenant’s contact.
   const sosNumber = currentSite?.sosNumber?.trim() || null;
   const sosDialHref = telHref(sosNumber);
@@ -189,7 +195,7 @@ export default function SafexHome() {
     const selectedId = currentSite?.id;
     if (demoMode) return forSelectedSite(DEMO_RECOGNITIONS, selectedId);
     if (!view) return null;
-    return selectedId ? forSite(view.recognitions, selectedId).map((item) => ({ ...item, siteId: selectedId })) : [];
+    return selectedId ? forSite(view.recognitions, selectedId).map((item) => ({ ...item, siteId: selectedId })).sort((a, b) => Date.parse(b.createdAt ?? '') - Date.parse(a.createdAt ?? '')).slice(0, 1) : [];
   }, [demoMode, view, currentSite?.id]);
 
   useEffect(() => {
@@ -418,6 +424,7 @@ export default function SafexHome() {
 
   function openSafetyAlerts() {
     setSafetyAlertFilter('All');
+    setSafetyAlertDateFilter({ mode: 'all' });
     setExpandedSafetyAlertId(null);
     setSafetyAlertsOpen(true);
   }
@@ -665,7 +672,7 @@ export default function SafexHome() {
                     <span className="upcoming-event-meta"><span><Clock3 size={14} aria-hidden="true" />{formatHomeFeedTime(nextUpcomingEvent.date, locale)}</span><span className="upcoming-event-separator">•</span><span><MapPin size={14} aria-hidden="true" />{nextUpcomingEvent.location ?? currentSite?.name ?? T('Location to be announced')}</span></span>
                   </span>
                   <ChevronRight size={20} className="upcoming-event-arrow" aria-hidden="true" />
-                </button> : <div className="upcoming-event-empty">{T('No upcoming events are scheduled for this site.')}</div>}
+                </button> : <div className="upcoming-event-empty">{T('No event yet')}</div>}
               </section>
             </div>
           </section>
@@ -676,7 +683,7 @@ export default function SafexHome() {
           </section>}
           {APP_FEATURES.rewardWall && <section className="section-block reward-wall-section">
             <div className="section-heading"><div><span className="eyebrow">{T('RECOGNITION')}</span><h2 className="rewards-gallery-title"><span aria-hidden="true">🏆</span> {T('Rewards & Recognition Gallery')}</h2></div></div>
-            <RewardCarousel items={siteRecognitions} siteSelected={Boolean(currentSite)} />
+            <RewardCarousel items={siteRecognitions} siteSelected={Boolean(currentSite)} onViewMore={() => setPage('rewards')} />
           </section>}
         </>}
 
@@ -685,22 +692,24 @@ export default function SafexHome() {
           <LoggedReports sites={displaySites} selectedSiteId={siteId} demoReports={demoMode ? DEMO_REPORTS : undefined} companySlug={companySlug} />
         </section>}
 
-        {page === 'alerts' && <FeedArchivePage kind="notices" siteName={currentSite?.name ?? T('Selected site')} items={siteFeed} onOpenItem={setFeedDetail} onBack={() => setPage('home')} />}
-        {page === 'events' && <FeedArchivePage kind="events" siteName={currentSite?.name ?? T('Selected site')} items={siteFeed} onOpenItem={setFeedDetail} onBack={() => setPage('home')} />}
-        {page === 'circulars' && <FeedArchivePage kind="circulars" siteName={currentSite?.name ?? T('Selected site')} items={siteFeed} onOpenItem={setFeedDetail} onBack={() => setPage('home')} />}
-        {page === 'updates' && <FeedArchivePage kind="updates" siteName={currentSite?.name ?? T('Selected site')} items={siteFeed} onOpenItem={setFeedDetail} onBack={() => setPage('home')} />}
+        {page === 'alerts' && <FeedArchivePage kind="notices" siteName={T('All locations')} sites={displaySites} items={displayFeed} onOpenItem={setFeedDetail} onBack={() => setPage('home')} />}
+        {page === 'events' && <FeedArchivePage kind="events" siteName={T('All locations')} sites={displaySites} items={displayFeed} onOpenItem={setFeedDetail} onBack={() => setPage('home')} />}
+        {page === 'circulars' && <FeedArchivePage kind="circulars" siteName={T('All locations')} sites={displaySites} items={displayFeed} onOpenItem={setFeedDetail} onBack={() => setPage('home')} />}
+        {page === 'updates' && <FeedArchivePage kind="updates" siteName={T('All locations')} sites={displaySites} items={displayFeed} onOpenItem={setFeedDetail} onBack={() => setPage('home')} />}
+        {page === 'rewards' && <RewardsGalleryPage items={view?.recognitions ?? []} sites={displaySites} onBack={() => setPage('home')} />}
 
-        {page === 'training' && <TrainingPortal site={currentSite} catalog={trainingCatalog} />}
+        {page === 'training' && <TrainingPortal catalog={trainingCatalog} companySlug={companySlug} />}
 
         {page === 'library' && (vaultCategoryId
           ? <VaultShelf
             categoryId={vaultCategoryId}
-            siteName={currentSite?.name ?? T('Selected site')}
+            siteName={T('All locations')}
+            sites={displaySites}
             documents={vaultDocuments}
             onBack={() => setVaultCategoryId(null)}
           />
           : <section className="page-panel document-vault-page">
-            <div className="page-heading"><div><span className="eyebrow">{T('DOCUMENTS')} · {currentSite?.name ?? T('SELECTED SITE')}</span><h1>{T('Document Vault / Library')}</h1><p>{T('Browse site safety procedures, risk assessments, compliance indexes, policies and meeting minutes.')}</p></div><FolderOpen size={28} /></div>
+            <div className="page-heading"><div><span className="eyebrow">{T('DOCUMENTS')} · {T('All locations')}</span><h1>{T('Document Vault / Library')}</h1><p>{T('Browse site safety procedures, risk assessments, compliance indexes, policies and meeting minutes.')}</p></div><FolderOpen size={28} /></div>
             <DocumentVaultGrid onSelect={openVaultShelf} documents={vaultDocuments} />
           </section>)}
 
@@ -715,7 +724,7 @@ export default function SafexHome() {
           onPrivacy={() => setMoreInfoKind('privacy')}
         />}
 
-        {page === 'appearance' && <section className="page-panel narrow-panel"><div className="page-heading"><div><span className="eyebrow">MORE · SETTINGS</span><h1>{T('appearance')}</h1><p>All companies use the same SafeX design and colours.</p></div><Palette size={28} /></div><div className="settings-card"><h2>Standard SafeX theme</h2><p>The layout, icons and theme are the same across all company portals.</p></div></section>}
+        {page === 'appearance' && <section className="page-panel narrow-panel"><div className="page-heading"><div><span className="eyebrow">{T('MORE · SETTINGS')}</span><h1>{T('appearance')}</h1><p>{T('All companies use the same SafeX design and colours.')}</p></div><Palette size={28} /></div><div className="settings-card"><h2>{T('Standard SafeX theme')}</h2><p>{T('The layout, icons and theme are the same across all company portals.')}</p></div></section>}
 
         {page === 'install' && <InstallAppPage company={company} canInstall={Boolean(installPrompt)} installMessage={installMessage} onInstall={installApp} onBack={() => setPage('more')} />}
 
@@ -759,9 +768,36 @@ export default function SafexHome() {
         <section className="safety-alerts-modal">
           <header className="safety-alerts-header">
             <button type="button" className="safety-alerts-back" onClick={handleSafetyAlertsBack} aria-label={T(expandedSafetyAlertId ? 'Back to all safety alerts' : 'Back')}><ArrowLeft size={20} /><span>{T('Back')}</span></button>
-            <div className="safety-alerts-header-title"><h2 id="safety-alerts-modal-title">{T('Safety Alerts')}</h2><small>{currentSite?.name ?? T('Selected site')}</small></div>
+            <div className="safety-alerts-header-title"><h2 id="safety-alerts-modal-title">{T('Safety Alerts')}</h2><small>{T('All sites')}</small></div>
             <button type="button" className="safety-alerts-close" onClick={closeSafetyAlerts} aria-label={T('Close safety alerts')}><X size={21} /></button>
           </header>
+          <div className="safety-alert-date-bar">
+            <div className="safety-alert-date-bar-head">
+              <span className="safety-alert-date-bar-title"><CalendarDays size={14} aria-hidden="true" />{T('Filter by date')}</span>
+              {safetyAlertDateFilter.mode !== 'all' && <button type="button" className="safety-alert-date-reset" onClick={() => { setSafetyAlertDateFilter({ mode: 'all' }); setExpandedSafetyAlertId(null); }}>{T('Clear')}</button>}
+            </div>
+            <div className="safety-alert-date-modes" role="group" aria-label={T('Filter by date')}>
+              {(['all', 'month', 'range'] as const).map((mode) => {
+                const Icon = mode === 'all' ? Clock3 : mode === 'month' ? CalendarDays : CalendarRange;
+                return <button key={mode} type="button" className={`safety-alert-date-mode ${safetyAlertDateFilter.mode === mode ? 'active' : ''}`} aria-pressed={safetyAlertDateFilter.mode === mode} onClick={() => {
+                  setSafetyAlertDateFilter(
+                    mode === 'month' ? { mode: 'month', month: safetyAlertDateFilter.mode === 'month' ? safetyAlertDateFilter.month : currentAlertMonth() }
+                      : mode === 'range' ? { mode: 'range', from: safetyAlertDateFilter.mode === 'range' ? safetyAlertDateFilter.from : '', to: safetyAlertDateFilter.mode === 'range' ? safetyAlertDateFilter.to : '' }
+                      : { mode: 'all' }
+                  );
+                  setExpandedSafetyAlertId(null);
+                }}><Icon size={14} aria-hidden="true" /><span>{T(mode === 'all' ? 'All dates' : mode === 'month' ? 'Month' : 'Date range')}</span></button>;
+              })}
+            </div>
+            {safetyAlertDateFilter.mode !== 'all' && <div className="safety-alert-date-inputs">
+              {safetyAlertDateFilter.mode === 'month'
+                ? <label className="safety-alert-date-field"><span>{T('Month')}</span><input type="month" value={safetyAlertDateFilter.month} onChange={(event) => setSafetyAlertDateFilter({ mode: 'month', month: event.target.value })} /></label>
+                : <>
+                  <label className="safety-alert-date-field"><span>{T('From')}</span><input type="date" value={safetyAlertDateFilter.from} max={safetyAlertDateFilter.to || undefined} onChange={(event) => setSafetyAlertDateFilter({ ...safetyAlertDateFilter, from: event.target.value })} /></label>
+                  <label className="safety-alert-date-field"><span>{T('To')}</span><input type="date" value={safetyAlertDateFilter.to} min={safetyAlertDateFilter.from || undefined} onChange={(event) => setSafetyAlertDateFilter({ ...safetyAlertDateFilter, to: event.target.value })} /></label>
+                </>}
+            </div>}
+          </div>
           <div className="safety-alerts-scroll" ref={safetyAlertsScrollRef}>
             <div className="safety-alert-filter-row" role="group" aria-label={T('Filter safety alerts')}>
               {SAFETY_ALERT_FILTERS.map((filter) => <button key={filter} type="button" className={`safety-alert-filter-chip ${safetyAlertFilter === filter ? 'active' : ''}`} aria-pressed={safetyAlertFilter === filter} onClick={() => { setSafetyAlertFilter(filter); setExpandedSafetyAlertId(null); }}>{T(filter)}</button>)}
@@ -778,7 +814,7 @@ export default function SafexHome() {
                     <span className="safety-alert-card-copy">
                       <span className="safety-alert-card-meta"><span className={`safety-alert-category-pill ${categoryClass}`}>{T(alert.category)}</span><time dateTime={alert.date}>{formatHomeFeedDate(alert.date, locale)} · {formatHomeFeedTime(alert.date, locale)}</time>{alert.attachment && <span className="safety-alert-file-chip">{alert.attachment.kind === 'pdf' ? 'PDF' : T('Photo')}</span>}</span>
                       <b>{alert.title}</b>
-                      <span className="safety-alert-location"><MapPin size={14} aria-hidden="true" />{[alert.site || currentSite?.name, alert.area].filter(Boolean).join(' · ')}</span>
+                      <span className="safety-alert-location"><MapPin size={14} aria-hidden="true" />{[alert.site || T('All sites'), alert.area].filter(Boolean).join(' · ')}</span>
                     </span>
                     <ChevronDown size={19} className={`safety-alert-expand-icon ${expanded ? 'expanded' : ''}`} aria-hidden="true" />
                   </button>
@@ -822,7 +858,7 @@ export default function SafexHome() {
                   </div>
                 </article>;
               })}
-              {filteredSafetyAlerts.length === 0 && <div className="safety-alerts-empty">{T('No safety alerts have been published for this site yet.')}</div>}
+              {filteredSafetyAlerts.length === 0 && <div className="safety-alerts-empty">{T(publishedAlerts.length === 0 ? 'No safety alerts have been published yet.' : 'No safety alerts match these filters.')}</div>}
             </div>
           </div>
         </section>
@@ -851,11 +887,11 @@ export default function SafexHome() {
       </div>}
 
       {reportType && currentSite && <ReportWorkflow key={`${reportType}-${currentSite.id}`} tenantId={tenantId ?? (demoMode ? 'demo-tenant' : '')} type={reportType} site={currentSite} directory={directory} language={language} onLanguageChange={setLanguage} voiceEnabled={APP_FEATURES.voiceReporting} onBack={backFromReport} onClose={() => setReportType(null)} onSubmit={submitReport} />}
-      {profileSearchOpen && <ProfileSearchDialog site={currentSite} sites={displaySites} companyName={companyName} directory={directory} directoryMode={directoryMode} directoryReason={directoryReason} employeeCount={employeeCount} autoEmployeeId={qrEmployeeId ?? undefined} onClose={() => { setProfileSearchOpen(false); setQrEmployeeId(null); }} />}
+      {profileSearchOpen && <ProfileSearchDialog site={currentSite} sites={displaySites} companyName={companyName} companySlug={companySlug} directory={directory} directoryMode={directoryMode} directoryReason={directoryReason} employeeCount={employeeCount} autoEmployeeId={qrEmployeeId ?? undefined} onClose={() => { setProfileSearchOpen(false); setQrEmployeeId(null); }} />}
       {moreInfoKind && <MoreInfoDialog kind={moreInfoKind} company={company} onClose={() => setMoreInfoKind(null)} onLogin={() => { setMoreInfoKind(null); setAccountReturnPage(page); setPage('account'); }} />}
 
 
-      {notificationsOpen && <div className="overlay" role="dialog" aria-modal="true" aria-labelledby="notification-title" onClick={(event) => { if (event.target === event.currentTarget) setNotificationsOpen(false); }}><div className="modal settings-modal"><div className="modal-header"><div><span className="eyebrow">{T('DEVICE SETTINGS')}</span><h2 id="notification-title">{T('Push notifications')}</h2></div><button type="button" className="close-button" onClick={() => setNotificationsOpen(false)} aria-label={T('Close')}><X /></button></div><p>{T('Choose which published updates reach this device. Avoid sending every draft or internal edit.')}</p><div className="notification-status"><Bell size={17} /><span>{T('Browser permission:')} <b>{T(notificationPermission)}</b></span></div><Preference label="Safety Alerts and urgent notices" detail="New published safety alerts" checked={pushPrefs.safety} onChange={() => setPref('safety')} /><Preference label="Circulars and published updates" detail="Notices, events and training" checked={pushPrefs.notices} onChange={() => setPref('notices')} /><Preference label="My report status" detail="Updates only for your reports" checked={pushPrefs.ownReports} onChange={() => setPref('ownReports')} /><Preference label="All vendor-site updates" detail="Opt in for this vendor only" checked={pushPrefs.allVendorSites} onChange={() => setPref('allVendorSites')} /><Preference label="Hide details on lock screen" detail="Recommended for privacy" checked={pushPrefs.hideLockScreen} onChange={() => setPref('hideLockScreen')} /><button type="button" className="primary-button full-button" onClick={requestPushPermission}>{T('Allow notifications on this device')}</button></div></div>}
+      {notificationsOpen && <div className="overlay" role="dialog" aria-modal="true" aria-labelledby="notification-title" onClick={(event) => { if (event.target === event.currentTarget) setNotificationsOpen(false); }}><div className="modal settings-modal"><div className="modal-header"><div><span className="eyebrow">{T('DEVICE SETTINGS')}</span><h2 id="notification-title">{T('Push notifications')}</h2></div><button type="button" className="close-button" onClick={() => setNotificationsOpen(false)} aria-label={T('Close')}><X /></button></div><p>{T('Choose which published updates reach this device. Avoid sending every draft or internal edit.')}</p><div className="notification-status"><Bell size={17} /><span>{T('Browser permission:')} <b>{T(notificationPermission)}</b></span></div><Preference label="Safety Alerts and urgent notices" detail="New published safety alerts" checked={pushPrefs.safety} onChange={() => setPref('safety')} /><Preference label="Circulars and published updates" detail="Notices, events and training" checked={pushPrefs.notices} onChange={() => setPref('notices')} /><Preference label="My report status" detail="Updates only for your reports" checked={pushPrefs.ownReports} onChange={() => setPref('ownReports')} /><button type="button" className="primary-button full-button" onClick={requestPushPermission}>{T('Allow notifications on this device')}</button></div></div>}
 
       {sosOpen && <div
         className="overlay sos-overlay"

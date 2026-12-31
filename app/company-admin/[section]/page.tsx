@@ -12,7 +12,7 @@ import { InjuryFreeDays } from '../components/InjuryFreeDays';
 import { loadEmployees } from '@/lib/server/employees';
 import {
   loadAdminProfile, loadAnalytics, loadCirculars, loadCompanySettings, loadDepartments,
-  loadEvents, loadLocations, loadNotifications, loadReports, loadRewards, loadRoles, loadTraining,
+  loadEvents, loadLocations, loadNotifications, loadReports, loadRewards, loadRoles, loadTraining, loadTrainingRecords,
   type ReportFamily
 } from '@/lib/server/console-data';
 import { getCompanyPage } from '../config';
@@ -21,7 +21,7 @@ import { DashboardPage } from '../components/DashboardPage';
 import { MyProfile } from '../components/MyProfile';
 import { EmployeeManagement } from '../components/EmployeeManagement';
 import { ReportListPage } from '../components/ReportListPage';
-import { CircularsPage, EventsPage, RewardsPage, TrainingPage } from '../components/ContentPages';
+import { CircularsPage, EventsPage, RewardsPage, TrainingPage, TrainingRecordsPage } from '../components/ContentPages';
 import { DepartmentsPage, LocationsPage } from '../components/OrgPages';
 import { AnalyticsPage, CompanyProfilePage, NotificationsPage, RolesPage, SettingsPage } from '../components/InfoPages';
 
@@ -66,7 +66,21 @@ export default async function CompanySection({ params, searchParams }: { params:
     return <ReportListPage title={config.title} eyebrow="SAFETY MANAGEMENT" description={config.description} reports={await loadReports(companyId, config.family, locationId)} />;
   }
   if (section === 'training') {
-    return <TrainingPage rows={await loadTraining(companyId, locationId)} locations={(await loadLocations(companyId))?.map((l) => ({ id: l.id, name: l.name })) ?? []} />;
+    return <TrainingPage rows={await loadTraining(companyId)} />;
+  }
+  if (section === 'training-videos') {
+    return <TrainingPage rows={await loadTraining(companyId)} fixedKind="video" />;
+  }
+  if (section === 'training-modules') {
+    return <TrainingPage rows={await loadTraining(companyId)} fixedKind="module" />;
+  }
+  if (section === 'training-records') {
+    const [rows, directory, trainingRows] = await Promise.all([loadTrainingRecords(companyId), loadEmployees(companyId), loadTraining(companyId)]);
+    return <TrainingRecordsPage
+      rows={rows}
+      employees={(directory?.employees ?? []).filter((employee) => !employee.archived).map((employee) => ({ id: employee.id, name: `${employee.name} (${employee.code})` }))}
+      trainings={(trainingRows ?? []).map((training) => ({ id: training.id, name: training.title }))}
+    />;
   }
   if (section === 'rewards') {
     const [rows, directory] = await Promise.all([loadRewards(companyId, locationId), loadEmployees(companyId, locationId)]);

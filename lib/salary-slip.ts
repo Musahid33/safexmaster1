@@ -344,10 +344,18 @@ export function salarySlipPdf(document: SalarySlipDocument): Blob {
   return assemble(canvas.content());
 }
 
-/** Safe, human file name: "DEMO-3001_Salary_Slip_November_2026.pdf". */
-export function salarySlipFileName(document: Pick<SalarySlipDocument, 'employeeNo' | 'monthLabel'>): string {
+/** Safe, human file name: "Ramesh_Kumar_Nov_26.pdf". */
+export function salarySlipFileName(document: Pick<SalarySlipDocument, 'employeeNo' | 'monthLabel'> & { employeeName?: string }): string {
   const clean = (value: string) => pdfSafe(value).replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '');
-  return [clean(document.employeeNo) || 'Employee', 'Salary_Slip', clean(document.monthLabel)].filter(Boolean).join('_') + '.pdf';
+  // Keep the legacy ID-based name for old callers that do not yet provide an employee name.
+  if (!document.employeeName) return [clean(document.employeeNo) || 'Employee', 'Salary_Slip', clean(document.monthLabel)].filter(Boolean).join('_') + '.pdf';
+  const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const parts = document.monthLabel.trim().split(/\s+/);
+  const monthIndex = months.findIndex(month => month.toLowerCase() === parts[0]?.toLowerCase());
+  const shortMonth = monthIndex >= 0 ? months[monthIndex].slice(0, 3) : clean(parts[0] ?? '');
+  const year = parts.find(part => /^\d{4}$/.test(part));
+  const shortYear = year ? year.slice(-2) : '';
+  return [clean(document.employeeName) || clean(document.employeeNo) || 'Employee', shortMonth, shortYear].filter(Boolean).join('_') + '.pdf';
 }
 
 /** Trigger the browser download. Works on Android Chrome and iOS Safari 13+. */

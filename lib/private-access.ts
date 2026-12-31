@@ -14,6 +14,8 @@ export type PrivateAccessGateway = {
   sendOtp(mobile: string): Promise<void>;
   /** Returns true only when the server-side OTP for this mobile matches and is unexpired. */
   verifyOtp(mobile: string, otp: string): Promise<boolean>;
+  /** Verifies the HR-managed four-digit PIN for this employee on the trusted server. */
+  verifyPin?(employeeNo: string, pin: string): Promise<boolean>;
 };
 
 /** Indian mobile numbers: 10 digits starting 6–9; a leading +91/91/0 is tolerated. */

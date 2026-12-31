@@ -1,6 +1,7 @@
 import type { EmployeeDirectory } from './employee-directory';
 import type { ReportEnvelope, ReportTransport } from './report-pipeline';
 import type { ReportFeed } from './report-feed';
+import type { TrainingLookup } from './training-record';
 import type { Employee } from './types';
 
 /**
@@ -13,7 +14,7 @@ import type { Employee } from './types';
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 type Fetch = typeof fetch;
 
-function endpoint(slug: string, name: 'employees' | 'reports'): string {
+function endpoint(slug: string, name: 'employees' | 'reports' | 'training'): string {
   if (!SLUG.test(slug) || slug.length > 100) throw new Error('Invalid company.');
   return `/api/portal/${slug}/${name}`;
 }
@@ -68,6 +69,25 @@ export function createPortalReportFeed(slug: string, parse: (value: unknown) => 
     const feed = response.ok ? parse(await response.json()) : null;
     if (!feed) throw new Error('Reports could not be loaded.');
     return feed;
+  };
+}
+
+export type TrainingLookupLoader = (employeeCode: string) => Promise<TrainingLookup>;
+
+/**
+ * "My Training": looks up one employee by exact Employee Code, at any location of the company
+ * in the URL. `parse` checks the answer (see `parseTrainingLookup`). Throws when the lookup
+ * cannot be read, so the screen shows an error rather than "no records".
+ */
+export function createPortalTrainingLookup(slug: string, parse: (value: unknown) => TrainingLookup | null, fetcher: Fetch = fetch): TrainingLookupLoader {
+  const url = endpoint(slug, 'training');
+  return async (employeeCode) => {
+    const code = employeeCode.trim();
+    if (!code) throw new Error('Enter an Employee Code.');
+    const response = await fetcher(`${url}?no=${encodeURIComponent(code)}`, { cache: 'no-store', headers: { Accept: 'application/json' } });
+    const result = response.ok ? parse(await response.json()) : null;
+    if (!result) throw new Error('Training records could not be loaded.');
+    return result;
   };
 }
 

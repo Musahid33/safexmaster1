@@ -100,6 +100,61 @@ export async function findEmployeeByNo(db: Db, companyId: string, siteId: string
   return data?.length === 1 ? toEmployee(data[0] as UserRow) : null;
 }
 
+type TrainingUserRow = UserRow;
+
+/**
+ * "My Training" lookup: one employee of this company, at any location, by exact Employee Code
+ * (case-insensitive, never a roster list), plus every training record saved for them. Former
+ * employees are included so their records stay checkable. The caller re-checks the payload
+ * with `parseTrainingLookup`; this returns only the badge details and training fields.
+ */
+export async function lookupTrainingByEmployeeNo(db: Db, portal: PublicPortal, rawEmployeeNo: string) {
+  const employeeNo = cleanLookupText(rawEmployeeNo, 60);
+  if (!employeeNo) return { employee: null };
+  // Escape LIKE wildcards so '_' and '%' in an Employee Code match literally.
+  const pattern = employeeNo.replace(/[\\%_]/g, '\\$&');
+  const { data, error } = await db.from('users')
+    .select('id, display_name, employee_code, location_id, passport_designation')
+    .eq('company_id', portal.companyId).not('employee_code', 'is', null)
+    .ilike('employee_code', pattern).limit(2);
+  if (error) throw new Error('Training lookup failed');
+  const rows = (data ?? []) as TrainingUserRow[];
+  // Two employees whose IDs differ only by letter case are ambiguous; do not guess.
+  if (rows.length !== 1) return { employee: null };
+  const user = rows[0];
+  const name = (user.display_name ?? '').trim();
+  const empCode = (user.employee_code ?? '').trim();
+  if (!name || !empCode) return { employee: null };
+
+  let siteName = '';
+  if (user.location_id) {
+    const { data: site } = await db.from('locations').select('name')
+      .eq('company_id', portal.companyId).eq('id', user.location_id).limit(1);
+    siteName = ((site ?? [])[0]?.name as string | undefined)?.trim() ?? '';
+  }
+
+  const { data: recordRows, error: recordError } = await db.from('training_records')
+    .select('id, title, hours, venue, trainer, held_on, status')
+    .eq('company_id', portal.companyId).eq('user_id', user.id)
+    .order('held_on', { ascending: false }).order('created_at', { ascending: false }).limit(500);
+  if (recordError) throw new Error('Training lookup failed');
+
+  const records = (recordRows ?? []).map((row: Record<string, unknown>) => ({
+    id: String(row.id),
+    title: String(row.title ?? ''),
+    hours: Number(row.hours ?? 0),
+    venue: (row.venue as string | null) ?? null,
+    trainer: (row.trainer as string | null) ?? null,
+    heldOn: String(row.held_on ?? '').slice(0, 10),
+    status: row.status === 'pending' ? 'pending' : 'completed'
+  }));
+
+  return {
+    employee: { name, empCode, designation: (user.passport_designation ?? '').trim(), siteName },
+    records
+  };
+}
+
 /** Who may file a report on this portal, decided from the server's own records. */
 export function reportAuthority(db: Db, portal: PublicPortal): ReportAuthority {
   return {

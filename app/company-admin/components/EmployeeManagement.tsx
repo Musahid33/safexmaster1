@@ -1,11 +1,11 @@
 'use client';
 import { useActionState, useEffect, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { Archive, ArchiveRestore, ArrowLeftRight, FileUp, IdCard, Plus, Search, UsersRound, X } from 'lucide-react';
+import { Archive, ArchiveRestore, ArrowLeftRight, FileUp, IdCard, Plus, Search, UsersRound, X, Trash2 } from 'lucide-react';
 import { parseEmployeeUpdateCsv } from '@/lib/employee-bulk-update';
 import type { EmployeeDirectory, EmployeeRow } from '@/lib/server/employees';
 import type { EmployeePassport } from '@/lib/server/employees';
-import { addEmployee, bulkAddEmployees, bulkUpdateEmployeeNames, getEmployeePassport, setEmployeeActive, setEmployeeArchived, transferEmployee, updateEmployeeDetails, updatePassportDetails, type BulkRow } from '../employee-actions';
+import { addEmployee, bulkAddEmployees, bulkUpdateEmployeeNames, deleteEmployee, getEmployeePassport, setEmployeeActive, setEmployeeArchived, transferEmployee, updateEmployeeDetails, updatePassportDetails, type BulkRow } from '../employee-actions';
 
 const dateFormat = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
 
@@ -51,6 +51,9 @@ function AddEmployeeDialog({ directory, onClose }: { directory: EmployeeDirector
           {directory.departments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}
         </select>
       </label>
+      <label>Photo URL (HTTPS)<input name="photo_url" type="url" placeholder="https://..." /></label>
+      <label>Employee Profile PIN (4 digits)<input name="passport_pin" inputMode="numeric" pattern="[0-9]{4}" minLength={4} maxLength={4} required placeholder="••••" /></label>
+      <p className="emp-hint">This PIN unlocks private records in the employee profile.</p>
       {state.error && <div className="emp-form-error" role="alert">{state.error}</div>}
       <div className="emp-modal-actions">
         <button type="button" className="owner-button owner-button-secondary" onClick={onClose}>Cancel</button>
@@ -60,7 +63,7 @@ function AddEmployeeDialog({ directory, onClose }: { directory: EmployeeDirector
   </Modal>;
 }
 
-function EditEmployeeDialog({ employee, onClose }: { employee: EmployeeRow; onClose: () => void }) {
+function EditEmployeeDialog({ employee, directory, onClose }: { employee: EmployeeRow; directory: EmployeeDirectory; onClose: () => void }) {
   const router = useRouter();
   const [state, action, pending] = useActionState(updateEmployeeDetails, { error: '', success: '' });
   useEffect(() => { if (state.success) { router.refresh(); onClose(); } }, [state.success, router, onClose]);
@@ -69,6 +72,10 @@ function EditEmployeeDialog({ employee, onClose }: { employee: EmployeeRow; onCl
       <input type="hidden" name="id" value={employee.id} />
       <label>Full name<input name="name" required maxLength={120} defaultValue={employee.name} autoFocus /></label>
       <label>Employee code<input name="code" required maxLength={32} defaultValue={employee.code} style={{ textTransform: 'uppercase' }} /></label>
+      <label>Location<select name="location_id" defaultValue={employee.locationId ?? ''}><option value="">— Not assigned —</option>{directory.locations.map((location) => <option key={location.id} value={location.id}>{location.name}</option>)}</select></label>
+      <label>Department<select name="department_id" defaultValue={employee.departmentId ?? ''}><option value="">— Not assigned —</option>{directory.departments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}</select></label>
+      <label>Photo URL (HTTPS)<input name="photo_url" type="url" defaultValue={employee.photoUrl ?? ''} placeholder="https://..." /></label>
+      <label>Employee Profile PIN (4 digits)<input name="passport_pin" inputMode="numeric" pattern="[0-9]{4}" minLength={4} maxLength={4} required placeholder="Enter new 4-digit PIN" /></label>
       <p className="emp-hint">Changing the employee code changes the passport lookup. Previously issued QR codes using the old code may no longer work.</p>
       {state.error && <div className="emp-form-error" role="alert">{state.error}</div>}
       <div className="emp-modal-actions">
@@ -211,6 +218,7 @@ function PassportDetailsForm({ passport, onSaved }: { passport: EmployeePassport
     <label>Designation<input name="designation" maxLength={120} defaultValue={passport.details.designation ?? ''} /></label>
     <label>Skill grade<input name="skill_grade" maxLength={80} defaultValue={passport.details.skillGrade ?? ''} /></label>
     <label>Safety pass validity<input name="valid_until" type="date" defaultValue={passport.details.validUntil ?? ''} /></label>
+    <label>Photo URL (HTTPS)<input name="photo_url" type="url" maxLength={2000} defaultValue={passport.details.photoUrl ?? ''} placeholder="https://..." /></label>
     {state.error && <div className="emp-form-error" role="alert">{state.error}</div>}
     <button className="owner-button owner-button-primary" type="submit" disabled={pending}>{pending ? 'Saving…' : 'Save passport details'}</button>
   </form>;
@@ -228,7 +236,7 @@ function PassportDialog({ employee, onClose }: { employee: EmployeeRow; onClose:
   return <Modal title="Employee Safety Passport" onClose={onClose}>
     <div className="emp-form">
       <div className="emp-passport-head">
-        <span className="emp-avatar emp-avatar-lg" aria-hidden="true">{initials(employee.name)}</span>
+         {passport?.details.photoUrl ? <img className="emp-avatar emp-avatar-lg emp-avatar-photo" src={passport.details.photoUrl} alt="" /> : <span className="emp-avatar emp-avatar-lg" aria-hidden="true">{initials(employee.name)}</span>}
         <div>
           <h3>{passport?.employee.name ?? employee.name}</h3>
           <p><span className="emp-code">{passport?.employee.code ?? employee.code}</span>{passport?.employee.department ? ` · ${passport.employee.department}` : ''}{passport?.employee.location ? ` · ${passport.employee.location}` : ''}</p>
@@ -283,8 +291,8 @@ export function EmployeeManagement({ directory, passportView = false }: { direct
     <div className="owner-page-heading">
       <div>
         <div className="owner-eyebrow">EMPLOYEE MANAGEMENT</div>
-        <h1>{passportView ? 'Employee Passport' : 'Employee Add'}</h1>
-        <p>{passportView ? 'Find an employee and select Passport to view their safety passport.' : 'Add and manage employees in your company workspace.'}</p>
+        <h1>{passportView ? 'Employee Passport' : 'Master Employee'}</h1>
+        <p>{passportView ? 'Review, edit, transfer, archive and manage employee passport data.' : 'Create and manage the master employee list, assignments and photos.'}</p>
       </div>
       <div className="emp-head-actions">
         <button className="owner-button owner-button-secondary" type="button" onClick={() => setModal({ kind: 'bulk-update' })} disabled={!connected}>Bulk Update Names</button>
@@ -322,7 +330,7 @@ export function EmployeeManagement({ directory, passportView = false }: { direct
               <thead><tr><th>Employee</th><th>Employee code</th><th>Department</th><th>Location</th><th>Status</th><th><span className="dash-sr-only">Actions</span></th></tr></thead>
               <tbody>
                 {filtered.map((employee) => <tr key={employee.id}>
-                  <td><span className="emp-person"><span className="emp-avatar" aria-hidden="true">{initials(employee.name)}</span><span className="emp-person-name">{employee.name}</span></span></td>
+                       <td><span className="emp-person">{employee.photoUrl ? <img className="emp-avatar emp-avatar-photo" src={employee.photoUrl} alt="" /> : <span className="emp-avatar" aria-hidden="true">{initials(employee.name)}</span>}<span className="emp-person-name">{employee.name}</span></span></td>
                   <td><span className="emp-code">{employee.code}</span></td>
                   <td>{employee.department ?? '—'}</td>
                   <td>{employee.location ?? '—'}</td>
@@ -331,7 +339,7 @@ export function EmployeeManagement({ directory, passportView = false }: { direct
                     <div className="emp-row-actions">
                       <button type="button" className="emp-toggle" onClick={() => setModal({ kind: 'passport', employee })}><IdCard size={13} /> Passport</button>
                       {tab === 'active' && <>
-                        <button type="button" className="emp-toggle" onClick={() => setModal({ kind: 'edit', employee })}>Edit</button>
+                         <button type="button" className="emp-toggle" onClick={() => setModal({ kind: 'edit', employee })}>Edit</button>
                         <button type="button" className="emp-toggle" onClick={() => setModal({ kind: 'transfer', employee })}><ArrowLeftRight size={13} /> Transfer</button>
                         <form action={setEmployeeActive}>
                           <input type="hidden" name="id" value={employee.id} />
@@ -343,6 +351,10 @@ export function EmployeeManagement({ directory, passportView = false }: { direct
                           <input type="hidden" name="archived" value="true" />
                           <button type="submit" className="emp-toggle emp-toggle-muted"><Archive size={13} /> Archive</button>
                         </form>}
+                        <form action={deleteEmployee} onSubmit={(event) => { if (!window.confirm(`Delete ${employee.name}? This cannot be undone.`)) event.preventDefault(); }}>
+                          <input type="hidden" name="id" value={employee.id} />
+                          <button type="submit" className="emp-toggle emp-toggle-danger"><Trash2 size={13} /> Delete</button>
+                        </form>
                       </>}
                       {tab === 'archived' && <form action={setEmployeeArchived}>
                         <input type="hidden" name="id" value={employee.id} />
@@ -361,7 +373,7 @@ export function EmployeeManagement({ directory, passportView = false }: { direct
     {modal?.kind === 'bulk-update' && <BulkUpdateDialog onClose={() => setModal(null)} />}
     {modal?.kind === 'bulk' && <BulkImportDialog onClose={() => setModal(null)} />}
     {modal?.kind === 'transfer' && directory && <TransferDialog directory={directory} employee={modal.employee} onClose={() => setModal(null)} />}
-    {modal?.kind === 'edit' && <EditEmployeeDialog employee={modal.employee} onClose={() => setModal(null)} />}
+     {modal?.kind === 'edit' && directory && <EditEmployeeDialog employee={modal.employee} directory={directory} onClose={() => setModal(null)} />}
     {modal?.kind === 'passport' && <PassportDialog employee={modal.employee} onClose={() => setModal(null)} />}
   </>;
 }

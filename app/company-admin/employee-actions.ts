@@ -1,4 +1,5 @@
 'use server';
+import { createHmac } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
 import { requireAdminAccess } from '@/lib/server/admin-guard';
 import { privilegedClient } from '@/lib/server/supabase-auth';
@@ -8,9 +9,15 @@ export type EmployeeFormState = { error: string; success: string };
 export type BulkImportState = { error: string; added: number; failures: { line: number; code: string; reason: string }[] };
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CODE_RE = /^[A-Z0-9][A-Z0-9-]{1,31}$/;
+const HTTPS_RE = /^https:\/\/[^\s]+$/i;
+const PIN_RE = /^\d{4}$/;
 const MAX_BULK_ROWS = 200;
 
 function validName(name: string) { return name.length >= 2 && name.length <= 120; }
+function pinHash(pin: string) {
+  const secret = process.env.AUTH_RATE_LIMIT_SECRET;
+  return secret && secret.length >= 32 ? createHmac('sha256', secret).update(`passport-pin:${pin}`).digest('hex') : null;
+}
 
 export async function addEmployee(_previous: EmployeeFormState, form: FormData): Promise<EmployeeFormState> {
   const context = await requireAdminAccess();
@@ -20,11 +27,17 @@ export async function addEmployee(_previous: EmployeeFormState, form: FormData):
   const code = String(form.get('code') ?? '').trim().toUpperCase();
   const locationId = String(form.get('location_id') ?? '').trim();
   const departmentId = String(form.get('department_id') ?? '').trim();
+  const photoUrl = String(form.get('photo_url') ?? '').trim();
+  const passportPin = String(form.get('passport_pin') ?? '').trim();
 
   if (!validName(name)) return { error: 'Enter the employee\'s full name.', success: '' };
   if (!CODE_RE.test(code)) return { error: 'Employee code: 2–32 characters, letters/numbers/dash only.', success: '' };
   if (locationId && !UUID_RE.test(locationId)) return { error: 'Invalid location.', success: '' };
   if (departmentId && !UUID_RE.test(departmentId)) return { error: 'Invalid department.', success: '' };
+  if (photoUrl && (!HTTPS_RE.test(photoUrl) || photoUrl.length > 2000)) return { error: 'Photo URL must be a valid HTTPS URL.', success: '' };
+  if (!PIN_RE.test(passportPin)) return { error: 'Passport PIN must be exactly 4 digits.', success: '' };
+  const passportPinHash = pinHash(passportPin);
+  if (!passportPinHash) return { error: 'Passport PIN security is not configured.', success: '' };
 
   try {
     const db = privilegedClient();
@@ -33,7 +46,9 @@ export async function addEmployee(_previous: EmployeeFormState, form: FormData):
       display_name: name,
       employee_code: code,
       location_id: locationId || null,
-      department_id: departmentId || null
+       department_id: departmentId || null,
+       passport_photo_url: photoUrl || null,
+       passport_pin_hash: passportPinHash
     });
     if (error) {
       if (error.code === '23505') return { error: `Employee code ${code} already exists.`, success: '' };
@@ -51,12 +66,22 @@ export async function updateEmployeeDetails(_previous: EmployeeFormState, form: 
   const id = String(form.get('id') ?? '').trim();
   const name = String(form.get('name') ?? '').trim();
   const code = String(form.get('code') ?? '').trim().toUpperCase();
+  const locationId = String(form.get('location_id') ?? '').trim();
+  const departmentId = String(form.get('department_id') ?? '').trim();
+  const photoUrl = String(form.get('photo_url') ?? '').trim();
+  const passportPin = String(form.get('passport_pin') ?? '').trim();
   if (!context.activeCompanyId || !UUID_RE.test(id)) return { error: 'Invalid employee.', success: '' };
   if (!validName(name)) return { error: "Enter the employee's full name.", success: '' };
   if (!CODE_RE.test(code)) return { error: 'Employee code: 2–32 characters, letters/numbers/dash only.', success: '' };
+  if (locationId && !UUID_RE.test(locationId)) return { error: 'Invalid location.', success: '' };
+  if (departmentId && !UUID_RE.test(departmentId)) return { error: 'Invalid department.', success: '' };
+  if (photoUrl && (!HTTPS_RE.test(photoUrl) || photoUrl.length > 2000)) return { error: 'Photo URL must be a valid HTTPS URL.', success: '' };
+  if (!PIN_RE.test(passportPin)) return { error: 'Passport PIN must be exactly 4 digits.', success: '' };
+  const passportPinHash = pinHash(passportPin);
+  if (!passportPinHash) return { error: 'Passport PIN security is not configured.', success: '' };
   try {
     const { data, error } = await privilegedClient().from('users')
-      .update({ display_name: name, employee_code: code })
+      .update({ display_name: name, employee_code: code, location_id: locationId || null, department_id: departmentId || null, passport_photo_url: photoUrl || null, passport_pin_hash: passportPinHash })
       .eq('company_id', context.activeCompanyId).eq('id', id).select('id').maybeSingle();
     if (error?.code === '23505') return { error: 'Employee code already exists.', success: '' };
     if (error || !data) return { error: 'Employee not found or could not be updated.', success: '' };
@@ -111,6 +136,18 @@ export async function setEmployeeArchived(form: FormData): Promise<void> {
       .eq('company_id', context.activeCompanyId).eq('id', id);
   } catch { /* Leave the row unchanged when the service is unavailable. */ }
   revalidatePath('/company-admin/employees');
+}
+
+/** Hard delete is intentionally restricted to the company and is only offered from the master list. */
+export async function deleteEmployee(form: FormData): Promise<void> {
+  const context = await requireAdminAccess();
+  const id = String(form.get('id') ?? '');
+  if (!context.activeCompanyId || !UUID_RE.test(id)) return;
+  try {
+    await privilegedClient().from('users').delete().eq('company_id', context.activeCompanyId).eq('id', id);
+  } catch { /* Keep the employee when the database rejects a referenced row. */ }
+  revalidatePath('/company-admin/employees');
+  revalidatePath('/company-admin/employee-passport');
 }
 
 export type BulkRow = { name: string; code: string; location: string; department: string };
@@ -213,12 +250,14 @@ export async function updatePassportDetails(_previous: EmployeeFormState, form: 
   const designation = String(form.get('designation') ?? '').trim();
   const skillGrade = String(form.get('skill_grade') ?? '').trim();
   const validUntil = String(form.get('valid_until') ?? '').trim();
+  const photoUrl = String(form.get('photo_url') ?? '').trim();
   if (!context.activeCompanyId || !UUID_RE.test(id)) return { error: 'Invalid employee.', success: '' };
   if (designation.length > 120 || skillGrade.length > 80) return { error: 'Passport fields are too long.', success: '' };
+  if (photoUrl && (!HTTPS_RE.test(photoUrl) || photoUrl.length > 2000)) return { error: 'Photo URL must be a valid HTTPS URL.', success: '' };
   if (validUntil && (!/^\d{4}-\d{2}-\d{2}$/.test(validUntil) || Number.isNaN(Date.parse(validUntil)) || new Date(validUntil).toISOString().slice(0, 10) !== validUntil)) return { error: 'Invalid validity date.', success: '' };
   try {
     const { data, error } = await privilegedClient().from('users').update({
-      passport_designation: designation || null, passport_skill_grade: skillGrade || null, passport_valid_until: validUntil || null
+       passport_designation: designation || null, passport_skill_grade: skillGrade || null, passport_valid_until: validUntil || null, passport_photo_url: photoUrl || null
     }).eq('company_id', context.activeCompanyId).eq('id', id).select('id').maybeSingle();
     if (error || !data) return { error: 'Could not update passport. Check that the database is ready and the employee exists.', success: '' };
   } catch { return { error: 'Service is not available right now.', success: '' }; }

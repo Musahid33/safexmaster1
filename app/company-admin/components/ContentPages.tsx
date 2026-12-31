@@ -1,10 +1,10 @@
 'use client';
 import { useActionState, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Award, CalendarDays, FileText, GraduationCap, Megaphone, Plus, Search, X } from 'lucide-react';
-import type { CircularRow, EventRow, RewardRow, TrainingRow } from '@/lib/server/console-data';
+import { Award, CalendarDays, ClipboardList, FileText, GraduationCap, Megaphone, Plus, Search, X } from 'lucide-react';
+import type { CircularRow, EventRow, RewardRow, TrainingRecordRow, TrainingRow } from '@/lib/server/console-data';
 import type { Named } from '@/lib/server/console-data';
-import { addCircular, addEvent, addReward, addTraining, setCircularPublished } from '../console-actions';
+import { addCircular, addEvent, addReward, addTraining, addTrainingRecord, setCircularPublished } from '../console-actions';
 
 const dateFormat = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
 const dateTimeFormat = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' });
@@ -61,41 +61,146 @@ function EmptyList({ connected, noun, icon: Icon }: { connected: boolean; noun: 
   return <div className="owner-empty"><span><Icon size={22} /></span><h3>{connected ? `No ${noun} yet` : `No ${noun} to show`}</h3><p>{connected ? 'Add one with the button above.' : 'They will appear when company data is connected.'}</p></div>;
 }
 
-export function TrainingPage({ rows, locations }: { rows: TrainingRow[] | null; locations: Named[] }) {
+const TRAINING_KIND_COPY = {
+  video: { title: 'Training Videos', description: 'Video training links shown on the worker portal.', action: 'Add Video', empty: 'training videos' },
+  module: { title: 'Training Modules', description: 'PPT, PDF, DOC, image and HTML modules shown on the worker portal.', action: 'Add Module', empty: 'training modules' }
+} as const;
+
+/**
+ * Training Management / Training Videos / Training Modules. Training material is company-wide
+ * (there is no location selector); `fixedKind` narrows the page to videos or modules.
+ */
+export function TrainingPage({ rows, fixedKind }: { rows: TrainingRow[] | null; fixedKind?: 'video' | 'module' }) {
   const [adding, setAdding] = useState(false);
   const connected = rows !== null;
+  const list = rows === null ? null : (fixedKind ? rows.filter((row) => row.kind === fixedKind) : rows);
+  const copy = fixedKind ? TRAINING_KIND_COPY[fixedKind] : { title: 'Training Management', description: 'View and create training for your workforce across all locations.', action: 'Create Training', empty: 'training' };
   return <>
-    <PageShell eyebrow="CONTENT" title="Training Management" description="View and create training for your workforce." actionLabel="Create Training" onAdd={() => setAdding(true)} connected={connected}>
-      {!connected || rows.length === 0 ? <EmptyList connected={connected} noun="training" icon={GraduationCap} />
+    <PageShell eyebrow="TRAINING MANAGEMENT" title={copy.title} description={copy.description} actionLabel={copy.action} onAdd={() => setAdding(true)} connected={connected}>
+      {!connected || !list || list.length === 0 ? <EmptyList connected={connected} noun={copy.empty} icon={GraduationCap} />
         : <div className="owner-table-scroll"><table className="emp-table">
-            <thead><tr><th>Training</th><th>Type</th><th>Location</th><th>Created</th><th>Status</th></tr></thead>
-            <tbody>{rows.map((row) => <tr key={row.id}>
-              <td><b>{row.title}</b></td>
-              <td>{row.contentType ?? '—'}</td>
-              <td>{row.locationName ?? 'All locations'}</td>
+            <thead><tr><th>Training</th><th>Type</th><th>Link</th><th>Created</th><th>Status</th></tr></thead>
+            <tbody>{list.map((row) => <tr key={row.id}>
+              <td><b>{row.title}</b>{row.description ? <small className="rpt-sub">{row.description}</small> : null}</td>
+              <td>{row.kind === 'video' ? 'Video' : `Module${row.format ? ` · ${row.format.toUpperCase()}` : ''}`}</td>
+              <td>{row.resourceUrl ? <a href={row.resourceUrl} target="_blank" rel="noopener noreferrer" title="Open link">Open ↗</a> : '—'}</td>
               <td className="rpt-date">{dateFormat.format(new Date(row.createdAt))}</td>
               <td><span className={`dash-status ${row.status === 'published' ? 'dash-status-closed' : 'dash-status-in_progress'}`}>{row.status}</span></td>
             </tr>)}</tbody>
           </table></div>}
     </PageShell>
-    {adding && <TrainingModal locations={locations} onClose={() => setAdding(false)} />}
+    {adding && <TrainingModal fixedKind={fixedKind} onClose={() => setAdding(false)} />}
   </>;
 }
 
-function TrainingModal({ locations, onClose }: { locations: Named[]; onClose: () => void }) {
+function TrainingModal({ fixedKind, onClose }: { fixedKind?: 'video' | 'module'; onClose: () => void }) {
   const { state, formAction, pending } = useFormModal(addTraining, onClose);
-  return <Modal title="Create Training" onClose={onClose}>
+  const [kind, setKind] = useState<'video' | 'module'>(fixedKind ?? 'video');
+  return <Modal title={fixedKind === 'video' ? 'Add Training Video' : fixedKind === 'module' ? 'Add Training Module' : 'Create Training'} onClose={onClose}>
     <form action={formAction} className="emp-form">
-      <label>Title<input name="title" placeholder="e.g. Working at Heights" required maxLength={200} autoFocus /></label>
-      <label>Content type
-        <select name="content_type" defaultValue=""><option value="">— Select —</option><option>Video</option><option>Document</option><option>Toolbox Talk</option><option>Induction</option></select>
+      <label>Training name
+        <input name="title" placeholder="e.g. Working at Heights" required maxLength={200} autoFocus />
       </label>
-      <LocationSelect locations={locations} />
+      {fixedKind
+        ? <input type="hidden" name="kind" value={fixedKind} />
+        : <label>Type
+            <select name="kind" value={kind} onChange={(event) => setKind(event.target.value === 'module' ? 'module' : 'video')}>
+              <option value="video">Video</option>
+              <option value="module">Module</option>
+            </select>
+          </label>}
+      {kind === 'module' && <label>Format
+        <select name="format" defaultValue="pdf">
+          <option value="ppt">PPT</option>
+          <option value="pdf">PDF</option>
+          <option value="doc">DOC</option>
+          <option value="image">Image</option>
+          <option value="html">HTML</option>
+        </select>
+      </label>}
+      <label>{kind === 'video' ? 'Video link' : 'Module link'} (https://)
+        <input name="resource_url" type="url" inputMode="url" placeholder="https://example.com/training" required maxLength={2000} />
+      </label>
+      <label>Description (optional)
+        <textarea name="description" rows={2} maxLength={1000} placeholder="What does this material cover?" />
+      </label>
       <label className="emp-check"><input type="checkbox" name="publish" defaultChecked /> Publish immediately</label>
       {state.error && <div className="emp-form-error" role="alert">{state.error}</div>}
       <div className="emp-modal-actions">
         <button type="button" className="owner-button owner-button-secondary" onClick={onClose}>Cancel</button>
-        <button type="submit" className="owner-button owner-button-primary" disabled={pending}>{pending ? 'Saving…' : 'Create Training'}</button>
+        <button type="submit" className="owner-button owner-button-primary" disabled={pending}>{pending ? 'Saving…' : 'Save'}</button>
+      </div>
+    </form>
+  </Modal>;
+}
+
+/** "View Training Records": every employee's training records across all locations. */
+export function TrainingRecordsPage({ rows, employees, trainings }: { rows: TrainingRecordRow[] | null; employees: Named[]; trainings: Named[] }) {
+  const [adding, setAdding] = useState(false);
+  const connected = rows !== null;
+  return <>
+    <PageShell eyebrow="TRAINING MANAGEMENT" title="View Training Records" description="Employee training records from every location. Workers check the same records from the portal by Employee Code." actionLabel="Add Training Record" onAdd={() => setAdding(true)} connected={connected}>
+      {!connected || rows.length === 0 ? <EmptyList connected={connected} noun="training records" icon={ClipboardList} />
+        : <div className="owner-table-scroll"><table className="emp-table">
+            <thead><tr><th>Employee</th><th>Training</th><th>Hours</th><th>Venue</th><th>Date</th><th>Trainer</th><th>Status</th></tr></thead>
+            <tbody>{rows.map((row) => <tr key={row.id}>
+              <td><b>{row.employeeName}</b><small className="rpt-sub">{row.employeeCode}</small></td>
+              <td>{row.title}</td>
+              <td>{row.hours}</td>
+              <td>{row.venue ?? '—'}</td>
+              <td className="rpt-date">{row.heldOn ? dateFormat.format(new Date(`${row.heldOn}T00:00:00Z`)) : '—'}</td>
+              <td>{row.trainer ?? '—'}</td>
+              <td><span className={`dash-status ${row.status === 'completed' ? 'dash-status-closed' : 'dash-status-in_progress'}`}>{row.status}</span></td>
+            </tr>)}</tbody>
+          </table></div>}
+    </PageShell>
+    {adding && <TrainingRecordModal employees={employees} trainings={trainings} onClose={() => setAdding(false)} />}
+  </>;
+}
+
+function TrainingRecordModal({ employees, trainings, onClose }: { employees: Named[]; trainings: Named[]; onClose: () => void }) {
+  const { state, formAction, pending } = useFormModal(addTrainingRecord, onClose);
+  return <Modal title="Add Training Record" onClose={onClose}>
+    <form action={formAction} className="emp-form">
+      <label>Employee
+        <select name="user_id" required defaultValue="">
+          <option value="">— Select —</option>
+          {employees.map((employee) => <option key={employee.id} value={employee.id}>{employee.name}</option>)}
+        </select>
+      </label>
+      <label>Training name
+        <input name="title" placeholder="e.g. Working at Heights" required maxLength={200} />
+      </label>
+      <label>Link to training item (optional)
+        <select name="training_id" defaultValue="">
+          <option value="">— None —</option>
+          {trainings.map((training) => <option key={training.id} value={training.id}>{training.name}</option>)}
+        </select>
+      </label>
+      <div className="form-two-column">
+        <label>Hours
+          <input name="hours" type="number" min={0} max={1000} step="0.5" required placeholder="e.g. 2" />
+        </label>
+        <label>Date
+          <input name="held_on" type="date" required />
+        </label>
+      </div>
+      <label>Venue
+        <input name="venue" maxLength={200} placeholder="e.g. Training Hall" />
+      </label>
+      <label>Trainer
+        <input name="trainer" maxLength={200} placeholder="e.g. Safety Officer" />
+      </label>
+      <label>Status
+        <select name="status" defaultValue="completed">
+          <option value="completed">Completed</option>
+          <option value="pending">Pending</option>
+        </select>
+      </label>
+      {state.error && <div className="emp-form-error" role="alert">{state.error}</div>}
+      <div className="emp-modal-actions">
+        <button type="button" className="owner-button owner-button-secondary" onClick={onClose}>Cancel</button>
+        <button type="submit" className="owner-button owner-button-primary" disabled={pending}>{pending ? 'Saving…' : 'Save'}</button>
       </div>
     </form>
   </Modal>;

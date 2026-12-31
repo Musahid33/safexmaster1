@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { ArrowLeft, BellRing, Building2, CalendarDays, Check, ChevronRight, Clock3, ExternalLink, FileText, MapPin, Share2, X, type LucideIcon } from 'lucide-react';
-import { buildHomeFeedShareData, formatHomeFeedDate, formatHomeFeedTime, type HomeFeedItem, type HomeFeedKind } from '@/lib/home-content';
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, BellRing, Building2, CalendarDays, Check, ChevronRight, Clock3, ExternalLink, FileText, MapPin, Share2, SlidersHorizontal, X, type LucideIcon } from 'lucide-react';
+import { buildHomeFeedShareData, filterFeedArchive, formatFeedMonth, formatHomeFeedDate, formatHomeFeedTime, homeFeedMonth, type HomeFeedItem, type HomeFeedKind } from '@/lib/home-content';
 import { LANGUAGE_LOCALE } from '@/lib/i18n';
 import { safeResourceUrl } from '@/lib/safe-url';
 import { useI18n } from './I18nProvider';
@@ -12,10 +12,10 @@ import type { SiteDepartment } from '@/lib/types';
 
 type ArchiveConfig = { eyebrow: string; title: string; description: string };
 const ARCHIVE_CONFIG: Record<HomeFeedKind, ArchiveConfig> = {
-  events: { eyebrow: 'EVENTS', title: 'All Events', description: 'Upcoming and archived events published for the selected site.' },
-  circulars: { eyebrow: 'DOCUMENTS & UPDATES', title: 'All Circulars', description: 'Circulars published for the selected site.' },
-  notices: { eyebrow: 'SITE UPDATES', title: 'All Notices', description: 'Recent safety notices published for the selected site.' },
-  updates: { eyebrow: 'SITE UPDATES', title: 'Circulars & Notices', description: 'Browse circulars and notices published for the selected site.' }
+  events: { eyebrow: 'EVENTS', title: 'All Events', description: 'Upcoming and archived events published by the company.' },
+  circulars: { eyebrow: 'DOCUMENTS & UPDATES', title: 'All Circulars', description: 'Circulars published by the company.' },
+  notices: { eyebrow: 'SITE UPDATES', title: 'All Notices', description: 'Recent safety notices published by the company.' },
+  updates: { eyebrow: 'SITE UPDATES', title: 'Circulars & Notices', description: 'Browse circulars and notices published by the company.' }
 };
 
 const FEED_ICON: Record<HomeFeedKind, LucideIcon> = {
@@ -30,18 +30,17 @@ const FEED_ICON: Record<HomeFeedKind, LucideIcon> = {
  * everything else is a single type, so the same rows can serve the home cards and the archive.
  */
 export function filterFeedItems(items: HomeFeedItem[], kind: HomeFeedKind): HomeFeedItem[] {
-  if (kind === 'events') return items.filter((item) => item.type === 'Event');
-  if (kind === 'circulars') return items.filter((item) => item.type === 'Circular');
-  if (kind === 'notices') return items.filter((item) => item.type === 'Notice');
-  return items.filter((item) => item.type === 'Circular' || item.type === 'Notice');
+  return filterFeedArchive(items, kind);
 }
 
-export function FeedArchivePage({ kind, siteName, departments = [], items: published, onOpenItem, onBack }: {
+export function FeedArchivePage({ kind, siteName, sites = [], departments = [], items: published, onOpenItem, onBack }: {
   kind: HomeFeedKind;
   siteName: string;
+  /** Company locations; drives the "By Location" drop-down ('' = all locations). */
+  sites?: readonly { id: string; name: string }[];
   /** Departments published for the selected site; drives the archive's drop-down. */
   departments?: readonly SiteDepartment[];
-  /** Published entries from the database. Nothing is invented when this is empty. */
+  /** Published entries from the database across all locations. Nothing is invented when this is empty. */
   items: HomeFeedItem[];
   onOpenItem: (item: HomeFeedItem) => void;
   onBack: () => void;
@@ -49,9 +48,19 @@ export function FeedArchivePage({ kind, siteName, departments = [], items: publi
   const { language, T } = useI18n();
   const locale = LANGUAGE_LOCALE[language];
   const config = ARCHIVE_CONFIG[kind];
-  /** Department filter. null = everything published for the site. */
+  /** '' = all locations, '' = all months, null = all departments. */
+  const [locationId, setLocationId] = useState('');
+  const [month, setMonth] = useState('');
   const [department, setDepartment] = useState<string | null>(null);
-  const items = forSelectedDepartment(filterFeedItems(published, kind), department);
+  const kindItems = useMemo(() => filterFeedItems(published, kind), [published, kind]);
+  const months = useMemo(
+    () => Array.from(new Set(kindItems.map((item) => homeFeedMonth(item.date)).filter(Boolean))).sort().reverse(),
+    [kindItems]
+  );
+  const items = useMemo(
+    () => forSelectedDepartment(filterFeedArchive(published, kind, { locationId, month }), department),
+    [published, kind, locationId, month, department]
+  );
   const ArchiveIcon = FEED_ICON[kind];
 
   return <section className="page-panel feed-archive-page">
@@ -59,13 +68,33 @@ export function FeedArchivePage({ kind, siteName, departments = [], items: publi
       <div><span className="eyebrow">{T(config.eyebrow)} · {siteName}</span><h1>{T(config.title)}</h1><p>{T(config.description)}</p></div>
       <button className="secondary-button feed-back-button" type="button" onClick={onBack}><ArrowLeft size={16} /> {T('Home')}</button>
     </div>
-    <div className="feed-archive-filters">
-      <DepartmentFilter
-        id={`feed-department-${kind}`}
-        departments={departments}
-        value={department}
-        onChange={setDepartment}
-      />
+    <div className="safety-alert-date-bar feed-filter-bar">
+      <div className="safety-alert-date-bar-head">
+        <span className="safety-alert-date-bar-title"><SlidersHorizontal size={14} aria-hidden="true" />{T('Filter by location & month')}</span>
+        {(locationId || month || department) && <button type="button" className="safety-alert-date-reset" onClick={() => { setLocationId(''); setMonth(''); setDepartment(null); }}>{T('Clear')}</button>}
+      </div>
+      <div className="safety-alert-date-inputs">
+        <label className="safety-alert-date-field" htmlFor={`feed-location-${kind}`}>
+          <span>{T('By Location')}</span>
+          <select id={`feed-location-${kind}`} className="feed-filter-select" value={locationId} onChange={(event) => setLocationId(event.target.value)}>
+            <option value="">{T('All locations')}</option>
+            {sites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}
+          </select>
+        </label>
+        <label className="safety-alert-date-field" htmlFor={`feed-month-${kind}`}>
+          <span>{T('By Month')}</span>
+          <select id={`feed-month-${kind}`} className="feed-filter-select" value={month} onChange={(event) => setMonth(event.target.value)}>
+            <option value="">{T('All months')}</option>
+            {months.map((key) => <option key={key} value={key}>{formatFeedMonth(key, locale)}</option>)}
+          </select>
+        </label>
+        <DepartmentFilter
+          id={`feed-department-${kind}`}
+          departments={departments}
+          value={department}
+          onChange={setDepartment}
+        />
+      </div>
     </div>
     <div className="feed-archive-list">
       {items.map((item) => {

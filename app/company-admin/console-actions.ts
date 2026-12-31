@@ -26,20 +26,86 @@ export async function setReportStatus(form: FormData): Promise<void> {
   revalidatePath('/company-admin');
 }
 
+const TRAINING_FORMATS = ['ppt', 'pdf', 'doc', 'image', 'html'];
+
+/**
+ * Training material is company-wide (no location): a video link or a module link with its
+ * format. The link must be https so the worker portal can preview it safely.
+ */
 export async function addTraining(_prev: ActionState, form: FormData): Promise<ActionState> {
   const ctx = await guarded();
   if (!ctx) return fail('Company is not connected yet.');
   const title = text(form, 'title', 200);
-  const contentType = text(form, 'content_type', 60) || null;
-  const locationId = uuidOrNull(text(form, 'location_id'));
+  const kind = form.get('kind') === 'video' ? 'video' : 'module';
+  const format = kind === 'module' ? text(form, 'format', 10) : '';
+  const description = text(form, 'description', 1000) || null;
   const publish = form.get('publish') === 'on';
-  if (title.length < 3) return fail('Enter a training title.');
+  if (title.length < 3) return fail('Enter a training name.');
+  if (kind === 'module' && !TRAINING_FORMATS.includes(format)) return fail('Choose the module format: PPT, PDF, DOC, image or HTML.');
+  const rawUrl = text(form, 'resource_url', 2000);
+  let resourceUrl: string | null = null;
+  if (rawUrl) {
+    try {
+      const parsed = new URL(rawUrl);
+      if (parsed.protocol !== 'https:') return fail('The link must start with https://');
+      resourceUrl = parsed.href;
+    } catch { return fail('Enter a valid https:// link.'); }
+  }
+  if (publish && !resourceUrl) return fail('Add the training link before publishing.');
   try {
-    const { error } = await ctx.db.from('training').insert({ company_id: ctx.companyId, title, content_type: contentType, location_id: locationId, status: publish ? 'published' : 'draft' });
+    const { error } = await ctx.db.from('training').insert({
+      company_id: ctx.companyId, title, kind, format: format || null, resource_url: resourceUrl,
+      description, content_type: kind === 'video' ? 'Video' : 'Module', location_id: null,
+      status: publish ? 'published' : 'draft'
+    });
     if (error) return fail('Could not create the training. Please try again.');
   } catch { return fail('Service is not available right now.'); }
   revalidatePath('/company-admin/training');
+  revalidatePath('/company-admin/training-videos');
+  revalidatePath('/company-admin/training-modules');
   return ok(`Training "${title}" ${publish ? 'published' : 'saved as draft'}.`);
+}
+
+/** One employee's completed/pending training, saved from "View Training Records". */
+export async function addTrainingRecord(_prev: ActionState, form: FormData): Promise<ActionState> {
+  const ctx = await guarded();
+  if (!ctx) return fail('Company is not connected yet.');
+  const userId = text(form, 'user_id', 40);
+  const trainingId = uuidOrNull(text(form, 'training_id'));
+  let title = text(form, 'title', 200);
+  const hoursRaw = text(form, 'hours', 10);
+  const venue = text(form, 'venue', 200) || null;
+  const trainer = text(form, 'trainer', 200) || null;
+  const heldOn = text(form, 'held_on', 10);
+  const status = form.get('status') === 'pending' ? 'pending' : 'completed';
+  if (!UUID_RE.test(userId)) return fail('Choose the employee.');
+  const hours = Number(hoursRaw);
+  if (!hoursRaw || !Number.isFinite(hours) || hours < 0 || hours > 1000) return fail('Enter hours between 0 and 1000.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(heldOn) || Number.isNaN(Date.parse(`${heldOn}T00:00:00Z`)) || new Date(`${heldOn}T00:00:00Z`).toISOString().slice(0, 10) !== heldOn) {
+    return fail('Choose a valid training date.');
+  }
+  try {
+    // The employee and the linked training (when chosen) must belong to this company.
+    const { data: employee, error: employeeError } = await ctx.db.from('users').select('id')
+      .eq('company_id', ctx.companyId).eq('id', userId).limit(1);
+    if (employeeError) return fail('Could not save the training record. Please try again.');
+    if (!employee?.[0]) return fail('That employee is not part of this company.');
+    if (trainingId) {
+      const { data: training, error: trainingError } = await ctx.db.from('training').select('id, title')
+        .eq('company_id', ctx.companyId).eq('id', trainingId).limit(1);
+      if (trainingError) return fail('Could not save the training record. Please try again.');
+      if (!training?.[0]) return fail('That training is not part of this company.');
+      if (!title) title = String((training[0] as { title?: string }).title ?? '').trim().slice(0, 200);
+    }
+    if (title.length < 2) return fail('Enter the training name.');
+    const { error } = await ctx.db.from('training_records').insert({
+      company_id: ctx.companyId, user_id: userId, training_id: trainingId, title,
+      hours: Math.round(hours * 100) / 100, venue, trainer, held_on: heldOn, status
+    });
+    if (error) return fail('Could not save the training record. Please try again.');
+  } catch { return fail('Service is not available right now.'); }
+  revalidatePath('/company-admin/training-records');
+  return ok(`Training record "${title}" saved.`);
 }
 
 export async function addReward(_prev: ActionState, form: FormData): Promise<ActionState> {

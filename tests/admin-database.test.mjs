@@ -430,3 +430,33 @@ test('company add-ons are isolated, off by default, and inherit the main subscri
     await db.exec('reset role');
   } finally { await db.close(); }
 });
+
+test('public portal content returns all published safety alerts across sites', async () => {
+  const db = await freshDatabase();
+  try {
+    const { rows: [ids] } = await db.query('select gen_random_uuid() as a, gen_random_uuid() as b, gen_random_uuid() as site_a, gen_random_uuid() as site_b, gen_random_uuid() as closed_site');
+    await db.query("insert into public.companies(id,name,slug,status) values ($1,'Company A','company-a','active'),($2,'Company B','company-b','active')", [ids.a, ids.b]);
+    await db.query('insert into public.company_settings(company_id,public_portal_enabled) values ($1,true),($2,true)', [ids.a, ids.b]);
+    await db.query("insert into public.locations(id,company_id,name,active) values ($1,$2,'Site A',true),($3,$2,'Site B',true),($4,$2,'Closed',false)", [ids.site_a, ids.a, ids.site_b, ids.closed_site]);
+
+    // More than the old 200-row cap, spread across both active sites and company-wide rows.
+    const values = [];
+    const params = [ids.a];
+    for (let i = 0; i < 210; i += 1) {
+      params.push(i % 3 === 0 ? ids.site_a : i % 3 === 1 ? ids.site_b : null);
+      values.push(`($${1},$${params.length},'first_aid','Alert ${i}',now() - interval '${i} minutes','published')`);
+    }
+    await db.query(`insert into public.safety_alerts(company_id,location_id,category_key,title,occurred_at,status) values ${values.join(',')}`, params);
+    // Drafts, closed-site rows and another company's rows must stay hidden.
+    await db.query("insert into public.safety_alerts(company_id,location_id,title,status) values ($1,$2,'Draft alert','draft'),($1,$3,'Closed alert','published'),($4,null,'B alert','published')", [ids.a, ids.site_a, ids.closed_site, ids.b]);
+
+    await db.exec('set role anon');
+    const { rows: [row] } = await db.query("select public.get_public_portal_content('company-a') as content");
+    assert.equal(row.content.alerts.length, 210, 'every published alert of the company is returned');
+    assert.equal(new Set(row.content.alerts.map((alert) => alert.siteId)).size, 3, 'both sites and company-wide alerts are present');
+    assert.equal(row.content.alerts[0].title, 'Alert 0', 'newest first');
+    assert.equal(row.content.alerts[209].title, 'Alert 209');
+    assert.equal(row.content.alerts.find((alert) => alert.siteId === ids.site_a).siteName, 'Site A');
+    await db.exec('reset role');
+  } finally { await db.close(); }
+});

@@ -6,13 +6,13 @@ import {
   ArrowDown, ArrowLeft, ArrowRight, Award, BriefcaseBusiness, Building2, CalendarDays,
   CheckCircle2, ChevronRight, ClipboardCheck, Copy, Download, Eye, FileSpreadsheet, Gavel, GraduationCap,
   HeartPulse, IdCard, KeyRound, Lightbulb, Lock, LogOut, Mail, MapPin, Megaphone, MessageSquare, Phone, Printer,
-  Search, ShieldAlert, ShieldCheck, SlidersHorizontal, Smartphone, TriangleAlert, UserRound, X
+  Search, ShieldAlert, ShieldCheck, SlidersHorizontal, TriangleAlert, UserRound, X
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { Employee, Site } from '@/lib/types';
 import type { SalarySlip } from '@/lib/salary-slip';
 import SalarySlipDialog from './SalarySlipDialog';
-import { validRegisteredMobile, validPersonalPin, type PrivateAccessGateway } from '@/lib/private-access';
+import { validPersonalPin, type PrivateAccessGateway } from '@/lib/private-access';
 import { useI18n } from './I18nProvider';
 import './employee-passport.css';
 import { initials } from '@/lib/initials';
@@ -140,7 +140,7 @@ type PrivateUnlock = {
   error: string | null;
 };
 
-export default function EmployeePassport({ employee, site, companyName, onBack, onClose, history = {}, profileQrPath, previewPersonal = false, previewLogin = false }: {
+export default function EmployeePassport({ employee, site, companyName, onBack, onClose, history = {}, profileQrPath, previewPersonal = false, previewLogin = false, privateAccess = null }: {
   employee: Employee;
   site: Site | null;
   companyName?: string | null;
@@ -267,19 +267,26 @@ export default function EmployeePassport({ employee, site, companyName, onBack, 
     setUnlock({ category, mobile: '', pin: '', busy: false, error: null });
   }
 
-  function submitPersonalLogin() {
+  async function submitPersonalLogin() {
     if (!unlock || unlock.busy) return;
-    if (!validRegisteredMobile(unlock.mobile)) {
-      setUnlock({ ...unlock, error: 'Enter a valid registered mobile number.' });
-      return;
-    }
     if (!validPersonalPin(unlock.pin)) {
       setUnlock({ ...unlock, error: 'Secret PIN must be exactly 4 digits.' });
       return;
     }
     // Never treat client-side checks as authentication on the live portal.
     if (process.env.NODE_ENV !== 'development' || !previewLogin) {
-      setUnlock({ ...unlock, pin: '', error: 'Personal login is not connected yet.' });
+      if (!privateAccess?.verifyPin) {
+        setUnlock({ ...unlock, pin: '', error: 'Private profile PIN verification is unavailable.' });
+        return;
+      }
+      setUnlock({ ...unlock, busy: true, error: null });
+      const verified = await privateAccess.verifyPin(employee.empNo, unlock.pin);
+      if (!verified) {
+        setUnlock({ ...unlock, pin: '', busy: false, error: 'Incorrect 4-digit PIN.' });
+        return;
+      }
+    }
+    if (unlock.busy) {
       return;
     }
     setUnlock(null);
@@ -500,13 +507,12 @@ export default function EmployeePassport({ employee, site, companyName, onBack, 
           <span className="pp-private-icon"><KeyRound size={18} aria-hidden="true" /></span>
           <div className="pp-private-head-copy">
             <span className="pp-private-eyebrow">PRIVATE SECTION · {CATEGORY[unlock.category].label}</span>
-            <h2 id="pp-private-title">Login with Mobile No</h2>
+            <h2 id="pp-private-title">Enter Employee Profile PIN</h2>
           </div>
           <button type="button" className="pp-private-close" onClick={() => setUnlock(null)} aria-label="Close verification"><X size={18} /></button>
         </header>
-        <p className="pp-private-lead">Enter your registered mobile number and secret PIN to access your personal records.</p>
-        <label className="pp-private-label"><span>Registered mobile number</span><span className="pp-private-input-row"><Smartphone size={17} aria-hidden="true" /><input className="pp-private-input" inputMode="tel" autoComplete="tel-national" maxLength={14} value={unlock.mobile} onChange={event => setUnlock({ ...unlock, mobile: event.target.value.replace(/[^\d+\s]/g, ''), error: null })} placeholder="Enter registered mobile number" /></span></label>
-        <label className="pp-private-label"><span>Secret PIN</span><span className="pp-private-input-row"><KeyRound size={17} aria-hidden="true" /><input className="pp-private-input" type="password" autoComplete="current-password" inputMode="numeric" pattern="[0-9]{4}" minLength={4} maxLength={4} value={unlock.pin} onChange={event => setUnlock({ ...unlock, pin: event.target.value, error: null })} placeholder="Enter your secret PIN" /></span><small>Enter your 4-digit PIN.</small></label>
+        <p className="pp-private-lead">Enter the 4-digit PIN provided by HR to access private employee records.</p>
+        <label className="pp-private-label"><span>Employee Profile PIN</span><span className="pp-private-input-row"><KeyRound size={17} aria-hidden="true" /><input className="pp-private-input" type="password" autoComplete="current-password" inputMode="numeric" pattern="[0-9]{4}" minLength={4} maxLength={4} value={unlock.pin} onChange={event => setUnlock({ ...unlock, pin: event.target.value, error: null })} placeholder="Enter 4-digit PIN" /></span><small>Use the 4-digit PIN set by HR in Employee Master.</small></label>
         {process.env.NODE_ENV === 'development' && previewLogin ? <p className="pp-preview-otp">Design preview only — use sample details, not your real PIN.</p> : <p className="pp-private-unavailable" role="status"><Lock size={13} aria-hidden="true" /> Personal login is not connected yet.</p>}
         {unlock.error && <p className="pp-private-error" role="alert">{unlock.error}</p>}
         <button type="button" className="pp-private-primary" onClick={submitPersonalLogin}>Submit</button>

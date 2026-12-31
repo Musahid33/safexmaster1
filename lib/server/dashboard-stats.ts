@@ -3,8 +3,7 @@ import { privilegedClient } from './supabase-auth';
 
 /** Observation family matches the worker app's observation report types. */
 const OBSERVATION_TYPES = ['Safety Observation', 'Unsafe Condition', 'Unsafe Act'];
-const INCIDENT_TYPES = ['Incident', 'Near Miss'];
-const RECENT_LIMIT = 8;
+const RECENT_LIMIT = 10;
 const SUMMARY_MONTHS = 6;
 
 export type DashLocation = { id: string; name: string };
@@ -13,7 +12,7 @@ export type MonthSummary = { key: string; label: string; nearMiss: number; hazar
 export type LocationSummary = { id: string; name: string; months: MonthSummary[] };
 export type DashboardData = {
   locations: DashLocation[];
-  stats: { employees: number; openHazards: number; openObservations: number; openIncidents: number };
+  stats: { employees: number; openHazards: number; openNearMisses: number; openObservations: number };
   recent: DashRecent[];
   summary: LocationSummary[];
 };
@@ -59,8 +58,8 @@ export async function loadDashboard(companyId: string | null, locationId: string
       if (error) throw error;
       return count ?? 0;
     };
-    const [openHazards, openObservations, openIncidents] = await Promise.all([
-      openCount(['Hazard']), openCount(OBSERVATION_TYPES), openCount(INCIDENT_TYPES)
+    const [openHazards, openNearMisses, openObservations] = await Promise.all([
+      openCount(['Hazard']), openCount(['Near Miss']), openCount(OBSERVATION_TYPES)
     ]);
 
     let recentQuery = db.from('reports').select('id, type, status, description, location_id, created_at')
@@ -113,7 +112,7 @@ export async function loadDashboard(companyId: string | null, locationId: string
 
     return {
       locations,
-      stats: { employees: employees ?? 0, openHazards, openObservations, openIncidents },
+      stats: { employees: employees ?? 0, openHazards, openNearMisses, openObservations },
       recent,
       summary
     };

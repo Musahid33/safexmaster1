@@ -1,7 +1,7 @@
 import type { VaultDocument } from '@/app/components/DocumentVault';
 import type { RecognitionGalleryItem } from '@/app/components/RewardCarousel';
 import { alertCategoryLabel } from '@/lib/alerts/catalog';
-import { DOCUMENT_TYPES, vaultCategoryFromDbKey, type DocumentType } from '@/lib/content/catalog';
+import { DOCUMENT_TYPES, POLICY_KINDS, vaultCategoryFromDbKey, type DocumentType, type PolicyKind } from '@/lib/content/catalog';
 import type { HomeFeedItem } from '@/lib/home-content';
 import type { PublicContent } from '@/lib/public-content';
 import type { SafetyAlert } from '@/lib/safety-alerts';
@@ -30,10 +30,12 @@ function summarise(value: string | null): string {
 }
 
 function trainingMaterial(row: PublicContent['training'][number]): SiteScoped<TrainingMaterial> {
-  const kind = (row.contentType ?? '').trim();
-  if (kind.toLowerCase() === 'video') return { id: row.id, siteId: row.siteId, title: row.title, type: 'video' };
-  // The console's other content types (Toolbox Talk, Induction…) are shown as the caption.
-  return { id: row.id, siteId: row.siteId, title: row.title, type: 'module', format: 'document', description: kind && kind.toLowerCase() !== 'document' ? kind : null };
+  const contentType = (row.contentType ?? '').trim();
+  // Older rows kept their caption in content_type (Toolbox Talk, Induction…).
+  const legacyCaption = contentType && !['video', 'module', 'document'].includes(contentType.toLowerCase()) ? contentType : null;
+  const description = row.description ?? legacyCaption;
+  if (row.kind === 'video') return { id: row.id, siteId: row.siteId, title: row.title, type: 'video', url: row.resourceUrl, description };
+  return { id: row.id, siteId: row.siteId, title: row.title, type: 'module', format: row.format ?? 'document', url: row.resourceUrl, description };
 }
 
 export function buildPortalView(content: PublicContent): PortalView {
@@ -55,8 +57,9 @@ export function buildPortalView(content: PublicContent): PortalView {
     const category = vaultCategoryFromDbKey(row.categoryKey);
     if (!category) continue;
     documents.push({
-      id: row.id, siteId: row.siteId, category, title: row.title, summary: row.summary, documentCode: row.documentCode,
-      documentType: (DOCUMENT_TYPES as readonly string[]).includes(row.documentType) ? row.documentType as DocumentType : 'document',
+       id: row.id, siteId: row.siteId, category, title: row.title, summary: row.summary, documentCode: row.documentCode,
+       documentType: (DOCUMENT_TYPES as readonly string[]).includes(row.documentType) ? row.documentType as DocumentType : 'document',
+       policyKind: (POLICY_KINDS as readonly string[]).includes(row.policyKind ?? '') ? row.policyKind as PolicyKind : null,
       revision: row.revision, department: row.department, section: row.section, effectiveDate: row.effectiveDate,
       validUpto: row.validUpto, publishedAt: row.publishedAt, fileUrl: row.externalUrl, fileName: null, mimeType: null,
       external: row.externalUrl !== null
@@ -67,8 +70,8 @@ export function buildPortalView(content: PublicContent): PortalView {
     feed,
     documents,
     recognitions: content.rewards.map((row) => ({
-      id: row.id, siteId: row.siteId, altText: row.title, isPublished: true,
-      employeeName: row.recipientName, rewardFor: row.description ?? row.title
+      id: row.id, siteId: row.siteId, altText: row.title, imageUrl: row.imageUrl, isPublished: true, createdAt: row.createdAt,
+      employeeName: row.recipientName, designation: row.designation, rewardFor: row.description ?? row.title
     })),
     training: content.training.map(trainingMaterial),
     alerts: content.alerts.map((row) => ({
