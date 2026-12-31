@@ -1,6 +1,13 @@
 // hooks/useOfflineSync.ts
 import { useState, useEffect, useRef } from 'react';
-import { OfflineSyncManager, SyncState } from '@/lib/offline-sync-manager';
+
+// The sync manager module (lib/offline-sync-manager) is not part of this repository, so the
+// hook declares the contract it needs. Any manager with this shape can be passed in.
+export type SyncState = 'idle' | (string & {});
+export type OfflineSyncManager = {
+  subscribe: (listener: (state: SyncState, pendingCount: number) => void) => () => void;
+  startPolling: (simulateSuccess?: boolean) => Promise<() => void>;
+};
 
 export function useOfflineSync(manager: OfflineSyncManager) {
   const [state, setState] = useState<SyncState>('idle');

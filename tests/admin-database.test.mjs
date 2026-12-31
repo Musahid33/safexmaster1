@@ -127,6 +127,75 @@ test('public portal hero stats are aggregated per selected site only', async () 
   } finally { await db.close(); }
 });
 
+test('public portal content returns only the requested company\'s published rows', async () => {
+  const db = await freshDatabase();
+  try {
+    const { rows: [ids] } = await db.query(`select gen_random_uuid() as a, gen_random_uuid() as b, gen_random_uuid() as hidden,
+      gen_random_uuid() as site_a, gen_random_uuid() as site_a_closed, gen_random_uuid() as site_b,
+      gen_random_uuid() as worker, gen_random_uuid() as leaver`);
+    await db.query("insert into public.companies(id,name,slug,status) values ($1,'Company A','company-a','active'),($2,'Company B','company-b','active'),($3,'Hidden','company-hidden','active')", [ids.a, ids.b, ids.hidden]);
+    await db.query('insert into public.company_settings(company_id,public_portal_enabled) values ($1,true),($2,true),($3,false)', [ids.a, ids.b, ids.hidden]);
+    await db.query("insert into public.locations(id,company_id,name,active) values ($1,$2,'Site A',true),($3,$2,'Closed site',false),($4,$5,'Site B',true)", [ids.site_a, ids.a, ids.site_a_closed, ids.site_b, ids.b]);
+    await db.query("insert into public.users(id,company_id,display_name,active) values ($1,$2,'Asha Worker',true),($3,$2,'Former Worker',false)", [ids.worker, ids.a, ids.leaver]);
+
+    // Company A: one published row per list, plus rows that must stay hidden.
+    await db.query("insert into public.circulars(company_id,location_id,title,body,kind,is_published) values ($1,null,'A circular','Body','circular',true),($1,$2,'A notice',null,'notice',true),($1,null,'A draft',null,'circular',false),($1,$3,'Closed-site circular',null,'circular',true)", [ids.a, ids.site_a, ids.site_a_closed]);
+    await db.query("insert into public.events(company_id,location_id,title,starts_at,status) values ($1,$2,'A event','2027-01-10T04:30:00Z','published'),($1,$2,'A draft event',null,'draft')", [ids.a, ids.site_a]);
+    await db.query("insert into public.documents(company_id,title,status,category_key,document_type,review_due_date,external_url) values ($1,'A SOP','published','sop_swp','sop','2027-03-31','https://files.example/a-sop.pdf'),($1,'A unshelved','published',null,'document',null,null),($1,'A draft doc','draft','sop_swp','sop',null,null)", [ids.a]);
+    await db.query("insert into public.rewards(company_id,location_id,recipient_user_id,title,status) values ($1,$2,$3,'A star','published'),($1,$2,$4,'A leaver award','published'),($1,$2,null,'A draft reward','draft')", [ids.a, ids.site_a, ids.worker, ids.leaver]);
+    await db.query("insert into public.training(company_id,location_id,title,content_type,status) values ($1,$2,'A induction','Video','published'),($1,$2,'A draft training',null,'draft')", [ids.a, ids.site_a]);
+    await db.query("insert into public.safety_alerts(company_id,location_id,category_key,title,area,description,immediate_actions,status) values ($1,$2,'first_aid','A alert','Workshop','Cut finger',array['First aid given'],'published'),($1,$2,'lti','A draft alert',null,'','{}','draft')", [ids.a, ids.site_a]);
+    await db.query("insert into public.life_saving_rules(company_id,location_id,title,body,sort_order,active) values ($1,null,'A rule two','Second',2,true),($1,$2,'A rule one','First',1,true),($1,null,'A retired rule','',0,false)", [ids.a, ids.site_a]);
+
+    // Company B and the unpublished company each have their own rows.
+    for (const [company, label] of [[ids.b, 'B'], [ids.hidden, 'Hidden']]) {
+      await db.query("insert into public.circulars(company_id,title,kind,is_published) values ($1,$2,'circular',true)", [company, `${label} circular`]);
+      await db.query("insert into public.events(company_id,title,status) values ($1,$2,'published')", [company, `${label} event`]);
+      await db.query("insert into public.safety_alerts(company_id,title,status) values ($1,$2,'published')", [company, `${label} alert`]);
+      await db.query("insert into public.life_saving_rules(company_id,title) values ($1,$2)", [company, `${label} rule`]);
+    }
+
+    await assert.rejects(db.query("insert into public.circulars(company_id,title,kind) values ($1,'Bad kind','memo')", [ids.a]), /circulars_kind_check/i);
+    await assert.rejects(db.query("insert into public.circulars(company_id,location_id,title) values ($1,$2,'Cross-tenant site')", [ids.a, ids.site_b]), /foreign key/i);
+    await assert.rejects(db.query("insert into public.documents(company_id,title,external_url) values ($1,'Bad link','http://files.example/x')", [ids.a]), /documents_external_url_check/i);
+
+    await db.exec('set role anon');
+    for (const table of ['circulars', 'safety_alerts', 'life_saving_rules', 'documents', 'events', 'rewards']) {
+      await assert.rejects(db.query(`select * from public.${table}`), /permission denied/i);
+    }
+    const content = async (slug) => (await db.query('select public.get_public_portal_content($1) as content', [slug])).rows[0].content;
+    const a = await content('company-a');
+    const titles = (rows) => rows.map((row) => row.title);
+    assert.equal(a.companyId, ids.a);
+    assert.equal(a.companySlug, 'company-a');
+    assert.deepEqual(titles(a.circulars).sort(), ['A circular', 'A notice']);
+    assert.deepEqual(a.circulars.find((row) => row.title === 'A notice').siteId, ids.site_a);
+    assert.deepEqual(titles(a.events), ['A event']);
+    assert.equal(a.events[0].siteName, 'Site A');
+    assert.equal(new Date(a.events[0].startsAt).toISOString(), '2027-01-10T04:30:00.000Z');
+    assert.deepEqual(a.documents.map((row) => [row.title, row.categoryKey, row.validUpto, row.externalUrl]), [['A SOP', 'sop_swp', '2027-03-31', 'https://files.example/a-sop.pdf']]);
+    assert.deepEqual(a.rewards.map((row) => [row.title, row.recipientName]).sort(), [['A leaver award', null], ['A star', 'Asha Worker']]);
+    assert.deepEqual(a.training.map((row) => [row.title, row.contentType]), [['A induction', 'Video']]);
+    assert.deepEqual(a.alerts.map((row) => [row.title, row.categoryKey, row.area, row.immediateActions]), [['A alert', 'first_aid', 'Workshop', ['First aid given']]]);
+    assert.deepEqual(a.lifeSavingRules, [{ siteId: ids.site_a, title: 'A rule one', text: 'First' }, { siteId: null, title: 'A rule two', text: 'Second' }]);
+
+    const b = await content('company-b');
+    assert.equal(b.companyId, ids.b);
+    assert.deepEqual([titles(b.circulars), titles(b.events), titles(b.alerts), titles(b.lifeSavingRules)], [['B circular'], ['B event'], ['B alert'], ['B rule']]);
+    assert.doesNotMatch(JSON.stringify(b), /"A |Hidden|Asha/, 'no other company\'s content may appear');
+    assert.doesNotMatch(JSON.stringify(a), /"B |Hidden|draft|Closed-site|retired|unshelved|Former Worker/);
+
+    assert.equal(await content('company-hidden'), null);
+    assert.equal(await content('unknown'), null);
+    assert.equal(await content('COMPANY-A'), null);
+    await db.exec('reset role');
+    await db.query("update public.companies set status='suspended' where id=$1", [ids.a]);
+    await db.exec('set role anon');
+    assert.equal(await content('company-a'), null);
+    await db.exec('reset role');
+  } finally { await db.close(); }
+});
+
 test('status constraints reject invalid values and stats indexes exist', async () => {
   const db = await freshDatabase();
   try {

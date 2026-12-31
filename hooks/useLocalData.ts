@@ -25,7 +25,8 @@ export function useLocalData<T extends { id: string }>(
   }, [key, data]);
 
   const addItem = useCallback((item: Omit<T, 'id'>) => {
-    const newItem = { ...item, id: crypto.randomUUID() };
+    // Omit<T, 'id'> plus a fresh id is a T; TypeScript cannot prove that for a generic T.
+    const newItem = { ...item, id: crypto.randomUUID() } as T;
     setData(prev => [newItem, ...prev]);
   }, []);
 

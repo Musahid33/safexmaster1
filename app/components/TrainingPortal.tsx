@@ -43,7 +43,7 @@ export default function TrainingPortal({ site, catalog = null }: Props) {
       <div><span className="eyebrow">{T('LEARN & REFRESH')} · {site?.name || T('SITE')}</span><h1>{T('Training Management')}</h1><p>{T('Browse safety learning material and check your own training status.')}</p></div>
       <BookOpen size={28} aria-hidden="true" />
     </div>
-    <div className="training-preview-banner"><Info size={17} aria-hidden="true" /><span>{T('UI preview only. Training content and personal records are not connected.')}</span></div>
+    {catalog === null && <div className="training-preview-banner"><Info size={17} aria-hidden="true" /><span>{T('UI preview only. Training content and personal records are not connected.')}</span></div>}
 
     <div className="training-resource-grid">
       <section className="training-master-card training-resource-card training-video-card" aria-labelledby="training-videos-title">

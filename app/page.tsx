@@ -31,10 +31,16 @@ import { useSafexBootstrap } from './components/useSafexBootstrap';
 import { AboutAppPage, AccountManagementPage, CompanyAboutPage, InstallAppPage, MoreInfoDialog, MoreMenuPage, type MoreInfoKind } from './components/MorePages';
 import { APP_TIME_ZONE, formatHomeFeedDate, formatHomeFeedTime, type HomeFeedItem } from '@/lib/home-content';
 import type { ReportType, Site } from '@/lib/types';
+import { forSite } from '@/lib/public-content';
+import type { TrainingCatalog } from '@/lib/training';
 
 // No server is connected in the UI preview. A future sender must use the queue ID
 // as an idempotency key and acknowledge only after the tenant-scoped report is saved.
 const REPORT_SENDER: ReportSender | null = null;
+
+// Stable empty lists, so memoised site filters do not re-run on every render.
+const NO_FEED: HomeFeedItem[] = [];
+const NO_DOCUMENTS: VaultDocument[] = [];
 
 type PageKey = 'home' | 'reports' | 'alerts' | 'events' | 'circulars' | 'updates' | 'training' | 'more' | 'appearance' | 'install' | 'library' | 'company' | 'account' | 'aboutApp';
 type InstallPromptEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }> };
@@ -87,7 +93,7 @@ function getUpcomingEventStatus(value: string): 'Today' | 'Tomorrow' | 'Upcoming
 export default function SafexHome() {
   const { language, setLanguage, T } = useI18n();
   // Tenant details are supplied by the public portal route when it is configured.
-  const { ready: directoryReady, tenantId, companySlug, sites, directory, companyName, companyProfile, directoryMode, directoryReason, employeeCount } = useSafexBootstrap();
+  const { ready: directoryReady, tenantId, companySlug, sites, directory, companyName, companyProfile, directoryMode, directoryReason, employeeCount, view } = useSafexBootstrap();
   // Derive the portal name only from the selected tenant's supplied company name.
   const brandCompanyName = (companyName ?? '').trim();
   const company = brandingFor(brandCompanyName, companyProfile);
@@ -103,13 +109,10 @@ export default function SafexHome() {
   const [page, setPage] = useState<PageKey>('home');
   const [accountReturnPage, setAccountReturnPage] = useState<PageKey>('home');
   const [reportOrigin, setReportOrigin] = useState<'home' | 'picker'>('home');
-  const [recognitions] = useState<RecognitionGalleryItem[] | null>(null);
-  // Empty preview content for the vault and home feed.
-  const [vaultDocuments] = useState<VaultDocument[]>([]);
-  const [contentFeed] = useState<HomeFeedItem[]>([]);
+  // Events, circulars and notices published by the company whose portal this is. Without a
+  // company in the URL (`view` is null) every list keeps its empty state.
   const displaySites = demoMode ? DEMO_SITES : sites;
-  const displayFeed = demoMode ? DEMO_FEED : contentFeed;
-  const displayRecognitions = demoMode ? DEMO_RECOGNITIONS : recognitions;
+  const displayFeed = demoMode ? DEMO_FEED : view?.feed ?? NO_FEED;
   const [siteId, setSiteId] = useState('');
   const [siteReady, setSiteReady] = useState(false);
   const [siteDialog, setSiteDialog] = useState(false);
@@ -125,8 +128,6 @@ export default function SafexHome() {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [safetyAlertsOpen, setSafetyAlertsOpen] = useState(false);
   const [safetyAlertFilter, setSafetyAlertFilter] = useState<'All' | SafetyAlertCategory>('All');
-  /** Alerts published from the console. Falls back to the (empty) built-in list when offline. */
-  const [publishedAlerts] = useState<SafetyAlert[]>(SAFETY_ALERTS);
   const [expandedSafetyAlertId, setExpandedSafetyAlertId] = useState<string | null>(null);
   const [sosOpen, setSosOpen] = useState(false);
   const [profileSearchOpen, setProfileSearchOpen] = useState(false);
@@ -150,6 +151,11 @@ export default function SafexHome() {
   const safetyAlertsTouchStart = useRef<{ x: number; y: number } | null>(null);
 
   const currentSite = displaySites.find((site) => site.id === siteId) ?? null;
+  // Company content narrowed to the selected site: company-wide rows plus that site's own.
+  /** Alerts published from the console. Falls back to the (empty) built-in list when not connected. */
+  const publishedAlerts = useMemo<SafetyAlert[]>(() => view ? forSite(view.alerts, currentSite?.id) : SAFETY_ALERTS, [view, currentSite?.id]);
+  const vaultDocuments = useMemo<VaultDocument[]>(() => view ? forSite(view.documents, currentSite?.id) : NO_DOCUMENTS, [view, currentSite?.id]);
+  const trainingCatalog = useMemo<TrainingCatalog>(() => view ? forSite(view.training, currentSite?.id) : null, [view, currentSite?.id]);
   // Events / Circulars / Notices follow the selected site. Items without a site tag are
   // company-wide and appear everywhere; tagged items show only for their site.
   const siteFeed = useMemo(
@@ -172,7 +178,12 @@ export default function SafexHome() {
   const statFormatter = useMemo(() => new Intl.NumberFormat(locale), [locale]);
   // Until the tenant database supplies stats, every counter shows zero instead of fake numbers.
   const formatStat = useCallback((value: number | null | undefined) => statFormatter.format(value ?? 0), [statFormatter]);
-  const siteRecognitions = useMemo(() => displayRecognitions === null ? null : forSelectedSite(displayRecognitions, currentSite?.id), [displayRecognitions, currentSite?.id]);
+  const siteRecognitions = useMemo<RecognitionGalleryItem[] | null>(() => {
+    const selectedId = currentSite?.id;
+    if (demoMode) return forSelectedSite(DEMO_RECOGNITIONS, selectedId);
+    if (!view) return null;
+    return selectedId ? forSite(view.recognitions, selectedId).map((item) => ({ ...item, siteId: selectedId })) : [];
+  }, [demoMode, view, currentSite?.id]);
 
   useEffect(() => {
     try {
@@ -484,7 +495,7 @@ export default function SafexHome() {
 
   return (
     <div className="safex-app">
-      <div role="status" style={{ background: "#fff4d6", color: "#513900", textAlign: "center", padding: "8px 12px", fontSize: 13 }}>UI preview only · No live data or server report submissions{pendingReportCount ? ` · ${pendingReportCount} report(s) saved on this device, not sent` : ''}</div>
+      <div role="status" style={{ background: "#fff4d6", color: "#513900", textAlign: "center", padding: "8px 12px", fontSize: 13 }}>{tenantId ? (view ? 'Reports are saved on this device only · They are not sent to the safety team yet' : 'Company content could not be loaded · Reports are saved on this device only') : 'UI preview only · No live data or server report submissions'}{pendingReportCount ? ` · ${pendingReportCount} report(s) saved on this device, not sent` : ''}</div>
       {demoMode && <div role="status" className="demo-ribbon">DEMO MODE · sample sites, stats, events &amp; reports (temporary — removed before production)</div>}
       <div className="site-header-shell">
         <header className="topbar">
@@ -657,7 +668,7 @@ export default function SafexHome() {
         {page === 'circulars' && <FeedArchivePage kind="circulars" siteName={currentSite?.name ?? T('Selected site')} items={siteFeed} onOpenItem={setFeedDetail} onBack={() => setPage('home')} />}
         {page === 'updates' && <FeedArchivePage kind="updates" siteName={currentSite?.name ?? T('Selected site')} items={siteFeed} onOpenItem={setFeedDetail} onBack={() => setPage('home')} />}
 
-        {page === 'training' && <TrainingPortal site={currentSite} />}
+        {page === 'training' && <TrainingPortal site={currentSite} catalog={trainingCatalog} />}
 
         {page === 'library' && (vaultCategoryId
           ? <VaultShelf
@@ -745,17 +756,17 @@ export default function SafexHome() {
                     <span className="safety-alert-card-copy">
                       <span className="safety-alert-card-meta"><span className={`safety-alert-category-pill ${categoryClass}`}>{T(alert.category)}</span><time dateTime={alert.date}>{formatHomeFeedDate(alert.date, locale)} · {formatHomeFeedTime(alert.date, locale)}</time>{alert.attachment && <span className="safety-alert-file-chip">{alert.attachment.kind === 'pdf' ? 'PDF' : T('Photo')}</span>}</span>
                       <b>{alert.title}</b>
-                      <span className="safety-alert-location"><MapPin size={14} aria-hidden="true" />{alert.site} · {alert.area}</span>
+                      <span className="safety-alert-location"><MapPin size={14} aria-hidden="true" />{[alert.site || currentSite?.name, alert.area].filter(Boolean).join(' · ')}</span>
                     </span>
                     <ChevronDown size={19} className={`safety-alert-expand-icon ${expanded ? 'expanded' : ''}`} aria-hidden="true" />
                   </button>
                   <div id={detailsId} className={`safety-alert-details ${expanded ? 'expanded' : ''}`} aria-hidden={!expanded}>
                     <div className="safety-alert-details-inner">
                       <section><h4>{T('Incident description')}</h4><p>{alert.description}</p></section>
-                      <section><h4>{T('Root cause')}</h4><p>{alert.rootCause}</p></section>
-                      <section><h4>{T('Immediate response')}</h4><ul>{alert.immediateActions.map((action) => <li key={action}>{action}</li>)}</ul></section>
-                      <section><h4>{T('Corrective actions')}</h4><ul>{alert.correctiveActions.map((action) => <li key={action}>{action}</li>)}</ul></section>
-                      <section><h4>{T('Lessons learned')}</h4><ul>{alert.lessonsLearned.map((lesson) => <li key={lesson}>{lesson}</li>)}</ul></section>
+                      {alert.rootCause && <section><h4>{T('Root cause')}</h4><p>{alert.rootCause}</p></section>}
+                      {alert.immediateActions.length > 0 && <section><h4>{T('Immediate response')}</h4><ul>{alert.immediateActions.map((action, index) => <li key={`${index}-${action}`}>{action}</li>)}</ul></section>}
+                      {alert.correctiveActions.length > 0 && <section><h4>{T('Corrective actions')}</h4><ul>{alert.correctiveActions.map((action, index) => <li key={`${index}-${action}`}>{action}</li>)}</ul></section>}
+                      {alert.lessonsLearned.length > 0 && <section><h4>{T('Lessons learned')}</h4><ul>{alert.lessonsLearned.map((lesson, index) => <li key={`${index}-${lesson}`}>{lesson}</li>)}</ul></section>}
                       {alert.attachment && expanded && (() => {
                         const inlineUrl = alert.attachment.kind === 'image'
                           ? appendResourceQuery(alert.attachment.url, 'inline', '1')
