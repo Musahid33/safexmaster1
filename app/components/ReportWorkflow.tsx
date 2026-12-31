@@ -294,16 +294,15 @@ export default function ReportWorkflow({ type, tenantId, site, directory, langua
   }
 
   function handlePhotoChange(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0] ?? null;
-    if (file && !['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-      setPhoto(null);
-      event.target.value = '';
+    const file = event.target.files?.[0];
+    if (!file) return;
+    // Keep the last valid attachment on cancel/error and allow picking the same file again.
+    event.target.value = '';
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
       setError('Choose a JPEG, PNG, or WebP image for photo evidence.');
       return;
     }
-    if (file && file.size > 12 * 1024 * 1024) {
-      setPhoto(null);
-      event.target.value = '';
+    if (file.size > 12 * 1024 * 1024) {
       setError('Photo cannot exceed 12 MB. Choose a smaller image.');
       return;
     }
@@ -476,22 +475,6 @@ export default function ReportWorkflow({ type, tenantId, site, directory, langua
           <label className="field-label" htmlFor="report-action">⚡ {T('Immediate Action Taken')} <span className="required">*</span></label>
           <VoiceTextArea id="report-action" value={immediateAction} onChange={setImmediateAction} language={language} rows={3} maxLength={600} placeholder={T('Describe any immediate action taken to make the area safe.')} required voiceEnabled={voiceEnabled} onError={setError} />
 
-          <span className="field-label">📷 {T('Attach Photo')} <span className="optional">{T('Optional')}</span></span>
-          <div className="photo-actions">
-            <label className="upload-button photo-action">
-              <Camera size={18} aria-hidden="true" /><span>{T('Take photo')}</span>
-              <input ref={cameraInputRef} type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onChange={handlePhotoChange} />
-            </label>
-            <label className="upload-button photo-action">
-              <Images size={18} aria-hidden="true" /><span>{T('From gallery')}</span>
-              <input ref={photoInputRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={handlePhotoChange} />
-            </label>
-          </div>
-          <small className="field-help">{T('Camera or gallery')} · {T('Image only · maximum 12 MB')}</small>
-          {photo && <div className="photo-preview">
-            {photoPreview && <img src={photoPreview} alt={photo.name} />}
-            <div className="photo-preview-meta"><span><ImagePlus size={14} aria-hidden="true" />{photo.name}</span><button type="button" onClick={clearPhoto} aria-label={T('Remove photo')}>{T('Remove')}</button></div>
-          </div>}
         </> : <>
           <label className="field-label" htmlFor="report-description">{descriptionLabel} <span className="required">*</span></label>
           <VoiceTextArea
@@ -522,9 +505,24 @@ export default function ReportWorkflow({ type, tenantId, site, directory, langua
             onError={setError}
           />
 
-          <label className="upload-button report-upload"><ImagePlus size={17} /><span>{photo?.name ?? T('Attach photo (optional)')}</span><input ref={photoInputRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={handlePhotoChange} /><small>{T('Image only · maximum 12 MB')}</small></label>
-          {photo && <div className="photo-file-row"><span><ImagePlus size={14} />{photo.name}</span><button type="button" onClick={clearPhoto} aria-label={T('Remove photo')}>{T('Remove')}</button></div>}
         </>}
+
+        <span className="field-label">📷 {T('Attach Photo')} <span className="optional">{T('Optional')}</span></span>
+        <div className="photo-actions" role="group" aria-label={T('Camera or gallery')}>
+          <label className="upload-button photo-action">
+            <Camera size={18} aria-hidden="true" /><span>{T('Take photo')}</span>
+            <input ref={cameraInputRef} type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onChange={handlePhotoChange} />
+          </label>
+          <label className="upload-button photo-action">
+            <Images size={18} aria-hidden="true" /><span>{T('From gallery')}</span>
+            <input ref={photoInputRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={handlePhotoChange} />
+          </label>
+        </div>
+        <small className="field-help">{T('Camera or gallery')} · {T('Image only · maximum 12 MB')}</small>
+        {photo && <div className="photo-preview">
+          {photoPreview && <img src={photoPreview} alt={photo.name} />}
+          <div className="photo-preview-meta"><span><ImagePlus size={14} aria-hidden="true" />{photo.name}</span><button type="button" onClick={clearPhoto} aria-label={T('Remove photo')}>{T('Remove')}</button></div>
+        </div>}
 
         {error && <div className="inline-notice warning" role="alert">{T(error)}</div>}
         <div className="form-footer report-submit-footer"><button className="primary-button" type="submit" disabled={submitting}><Send size={16} /> {T(submitting ? 'Saving report…' : 'Save report')}</button></div>
