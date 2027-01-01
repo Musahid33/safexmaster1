@@ -112,7 +112,7 @@ export async function onboardCompany(_prev: ActionState, form: FormData): Promis
     }
     revalidatePath('/super-admin/companies');
     revalidatePath('/super-admin/dashboard');
-    return { error: '', success: `Company "${name}" onboarded with ${employeeCount} employee(s). Portal: ${companyPortalUrl(slug)} — admin username: ${adminUsername}. DNS and HTTPS must be configured before sharing. Password recovery is not connected.` };
+    return { error: '', success: `Company "${name}" onboarded with ${employeeCount} employee(s). Portal: ${companyPortalUrl(slug)} — admin username: ${adminUsername}. Portal is ready to share. Password recovery is not connected.` };
   } catch {
     return { error: 'Onboarding service unavailable. Check the company list before retrying.', success: '' };
   }
