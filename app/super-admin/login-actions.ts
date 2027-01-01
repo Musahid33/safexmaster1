@@ -1,7 +1,7 @@
 'use server';
 import { redirect } from 'next/navigation';
 import { headers } from 'next/headers';
-import { privilegedClient, sessionClient } from '@/lib/server/supabase-auth';
+import { sessionClient } from '@/lib/server/supabase-auth';
 
 export type SuperAdminLoginState = { error: string };
 
@@ -19,18 +19,10 @@ export async function superAdminLogin(_previous: SuperAdminLoginState, form: For
     console.warn(`[super-admin] failed login for ${email} from ${origin}`);
     return { error: 'Invalid email or password.' };
   }
-  const admin = await privilegedClient();
-  if (!admin) {
+  const { data: isOwner, error: ownerError } = await supabase.rpc('is_super_admin');
+  if (ownerError || isOwner !== true) {
     await supabase.auth.signOut();
-    return { error: 'Database is not reachable. Please try again.' };
-  }
-  const { data: profile } = await admin.from('users').select('id').eq('auth_user_id', data.user.id).maybeSingle();
-  const { data: superAdmin } = profile
-    ? await admin.from('super_admins').select('user_id').eq('user_id', profile.id).maybeSingle()
-    : { data: null };
-  if (!superAdmin) {
-    await supabase.auth.signOut();
-    return { error: 'This account is not a platform administrator.' };
+    return { error: ownerError ? 'Unable to verify platform access. Please try again.' : 'This account is not a platform administrator.' };
   }
   redirect('/super-admin/dashboard');
 }

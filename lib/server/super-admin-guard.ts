@@ -1,7 +1,7 @@
 import 'server-only';
 import { cache } from 'react';
 import { redirect } from 'next/navigation';
-import { privilegedClient, sessionClient } from './supabase-auth';
+import { sessionClient } from './supabase-auth';
 
 export type VerifiedSuperAdminContext = {
   authUserId: string;
@@ -16,13 +16,12 @@ async function verify(): Promise<VerifiedSuperAdminContext | null> {
   const client = await sessionClient();
   const { data: identity, error } = await client.auth.getUser();
   if (error || !identity.user) return null;
-  const admin = await privilegedClient();
-  if (!admin) return null;
-  const { data: profile } = await admin.from('users').select('id, display_name').eq('auth_user_id', identity.user.id).maybeSingle();
-  if (!profile) return null;
-  const { data: superAdmin } = await admin.from('super_admins').select('name').eq('user_id', profile.id).maybeSingle();
-  if (!superAdmin) return null;
-  return { authUserId: identity.user.id, name: superAdmin.name || profile.display_name || 'Platform Owner', email: identity.user.email ?? '' };
+   const { data: isOwner, error: ownerError } = await client.rpc('is_super_admin');
+   if (ownerError || isOwner !== true) return null;
+   const name = typeof identity.user.user_metadata?.display_name === 'string'
+     ? identity.user.user_metadata.display_name
+     : 'Super Admin';
+   return { authUserId: identity.user.id, name, email: identity.user.email ?? '' };
   } catch {
     return null;
   }
