@@ -22,3 +22,4 @@ quarantine/
 .data/
 *.employee-master.csv
 employee-master*.csv
+.vercel
