@@ -57,7 +57,7 @@ export async function onboardCompany(_prev: ActionState, form: FormData): Promis
     const supabase = privilegedClient();
     const { data: existing, error: lookupError } = await supabase.from('companies').select('id').eq('slug', slug).maybeSingle();
     if (lookupError) return { error: 'Could not check the company URL. Please try again.', success: '' };
-    if (existing) return { error: `The company URL ${slug}.safex.cc.us is already in use. Choose another.`, success: '' };
+    if (existing) return { error: `The company URL ${companyPortalUrl(slug)} is already in use. Choose another.`, success: '' };
 
     // Internal login identity only: username remains the company's login identifier.
     // There is no password recovery email until a verified real email flow is implemented.
