@@ -4,6 +4,6 @@ export function companySlugFromName(name: string): string {
 }
 export function companyPortalUrl(slug: string): string | null {
   if (!slug || slug.length > 63 || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug)) return null;
-  const base = (process.env.NEXT_PUBLIC_TENANT_BASE_DOMAIN || process.env.TENANT_BASE_DOMAIN || 'safex.us.cc').trim();
-  return `https://${base}/portal/${slug}`;
+  const appUrl = (process.env.NEXT_PUBLIC_APP_URL || 'https://safex-ui.vercel.app').trim().replace(/\/+$/, '');
+  return `${appUrl}/portal/${slug}`;
 }
