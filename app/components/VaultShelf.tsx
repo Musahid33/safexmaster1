@@ -3,16 +3,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft, Download, Eye, ExternalLink, FileText, Printer, Scale, ScrollText, ShieldAlert,
-  type LucideIcon
+  SlidersHorizontal, type LucideIcon
 } from 'lucide-react';
 import { LANGUAGE_LOCALE } from '@/lib/i18n';
-import { VAULT_CATEGORIES } from '@/lib/content/catalog';
+import { DOCUMENT_TYPE_LABELS, POLICY_KIND_LABELS, POLICY_KINDS, VAULT_CATEGORIES, type PolicyKind } from '@/lib/content/catalog';
 import { registerDate, registerValidity, registerToday } from '@/lib/content/register';
 import { appendResourceQuery, safeExternalUrl, safeResourceUrl } from '@/lib/safe-url';
+import { filterVaultShelf, sopOptionsFor } from '@/lib/vault-filter';
 import { useI18n } from './I18nProvider';
-import DepartmentFilter from './DepartmentFilter';
-import { forSelectedDepartment } from '@/lib/department-filter';
-import type { SiteDepartment } from '@/lib/types';
+import type { Site } from '@/lib/types';
 import { DOCUMENT_VAULT_CATEGORIES, type VaultCategoryId, type VaultDocument } from './DocumentVault';
 
 /**
@@ -43,11 +42,12 @@ const SHELF_ICON: Record<VaultCategoryId, LucideIcon> = {
   'policies-procedures': ScrollText
 };
 
-export function VaultShelf({ categoryId, siteName, departments = [], documents = [], onBack }: {
+export function VaultShelf({ categoryId, siteName, sites = [], documents = [], onBack }: {
   categoryId: VaultCategoryId;
   siteName: string;
-  /** Departments published for the selected site; drives the shelf's drop-down. */
-  departments?: readonly SiteDepartment[];
+  /** Company locations; drives the "By Location" drop-down. */
+  sites?: readonly Pick<Site, 'id' | 'name' | 'departments'>[];
+  /** Published documents across all locations. Nothing is invented when this is empty. */
   documents?: VaultDocument[];
   onBack: () => void;
 }) {
@@ -55,20 +55,35 @@ export function VaultShelf({ categoryId, siteName, departments = [], documents =
   const locale = LANGUAGE_LOCALE[language];
   const category = DOCUMENT_VAULT_CATEGORIES.find((item) => item.id === categoryId);
   const [openId, setOpenId] = useState<string | null>(null);
-  /** Department filter for this shelf. null = every department plus site-wide documents. */
+  /** '' = all locations, null = all departments, '' = all SOPs. */
+  const [locationId, setLocationId] = useState('');
   const [department, setDepartment] = useState<string | null>(null);
+  const [sopId, setSopId] = useState('');
+  const [documentType, setDocumentType] = useState('');
   const detailRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<HTMLIFrameElement>(null);
 
-  useEffect(() => { setOpenId(null); setDepartment(null); }, [categoryId]);
+  useEffect(() => { setOpenId(null); setLocationId(''); setDepartment(null); setSopId(''); setDocumentType(''); }, [categoryId]);
 
+  const departmentOptions = useMemo(() => {
+    const names = new Set<string>();
+    for (const site of sites) for (const item of site.departments ?? []) if (item.name?.trim()) names.add(item.name.trim());
+    for (const document of documents) if (document.department?.trim()) names.add(document.department.trim());
+    return [...names].sort((a, b) => a.localeCompare(b));
+  }, [sites, documents]);
+  const sopDocuments = useMemo(() => sopOptionsFor(documents, locationId), [documents, locationId]);
   const shelf = useMemo(
-    () => forSelectedDepartment(
-      documents.filter((document) => document.category === categoryId),
-      department
-    ),
-    [documents, categoryId, department]
+    () => filterVaultShelf(documents, categoryId, { locationId, department, sopId, documentType }),
+    [documents, categoryId, locationId, department, sopId, documentType]
   );
+  const complianceTypes = useMemo(() => [...new Set(
+    documents.filter((document) => document.category === 'legal-compliance').map((document) => document.documentType)
+  )].sort(), [documents]);
+  const policyGroups = useMemo(() => POLICY_KINDS.map((kind) => ({
+    kind,
+    documents: documents.filter((document) => document.category === 'policies-procedures'
+      && (document.policyKind === kind || (!document.policyKind && document.title.toLowerCase().includes(POLICY_KIND_LABELS[kind].replace(' Policy', '').toLowerCase()))))
+  })), [documents]);
 
   // Opening a row on a phone should land on the document, not leave the reader at the table.
   useEffect(() => {
@@ -124,16 +139,54 @@ export function VaultShelf({ categoryId, siteName, departments = [], documents =
         <h1>{T(category.title)}</h1>
         <p>{T(category.description)} · {T('{count} published', { count })}</p>
       </div>
-      <DepartmentFilter
-        id={`vault-department-${categoryId}`}
-        departments={departments}
-        value={department}
-        onChange={setDepartment}
-        className="vault-department-filter"
-      />
     </div>
 
-    <div className="vault-register-wrap">
+    {categoryId !== 'policies-procedures' && <div className="safety-alert-date-bar feed-filter-bar">
+      <div className="safety-alert-date-bar-head">
+        <span className="safety-alert-date-bar-title"><SlidersHorizontal size={14} aria-hidden="true" />{T('Filter documents')}</span>
+        {(locationId || department || sopId || documentType) && <button type="button" className="safety-alert-date-reset" onClick={() => { setLocationId(''); setDepartment(null); setSopId(''); setDocumentType(''); }}>{T('Clear')}</button>}
+      </div>
+      <div className="safety-alert-date-inputs">
+        <label className="safety-alert-date-field" htmlFor={`vault-location-${categoryId}`}>
+          <span>{T('By Location')}</span>
+          <select id={`vault-location-${categoryId}`} className="feed-filter-select" value={locationId} onChange={(event) => { setLocationId(event.target.value); setSopId(''); }}>
+            <option value="">{T('All locations')}</option>
+            {sites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}
+          </select>
+        </label>
+        {categoryId === 'legal-compliance' && <label className="safety-alert-date-field" htmlFor="vault-document-type">
+          <span>{T('By Doc Type')}</span>
+          <select id="vault-document-type" className="feed-filter-select" value={documentType} onChange={(event) => setDocumentType(event.target.value)}>
+            <option value="">{T('All document types')}</option>
+            {complianceTypes.map((type) => <option key={type} value={type}>{DOCUMENT_TYPE_LABELS[type as keyof typeof DOCUMENT_TYPE_LABELS] ?? type}</option>)}
+          </select>
+        </label>}
+        {categoryId !== 'legal-compliance' && <label className="safety-alert-date-field" htmlFor={`vault-department-${categoryId}`}>
+          <span>{T('By Department')}</span>
+          <select id={`vault-department-${categoryId}`} className="feed-filter-select" value={department ?? ''} onChange={(event) => setDepartment(event.target.value || null)}>
+            <option value="">{T('All departments')}</option>
+            {departmentOptions.map((name) => <option key={name} value={name}>{name}</option>)}
+          </select>
+        </label>}
+        {categoryId === 'risk-assessments' && <label className="safety-alert-date-field" htmlFor="vault-sop">
+          <span>{T('By SOP')}</span>
+          <select id="vault-sop" className="feed-filter-select" value={sopId} onChange={(event) => setSopId(event.target.value)}>
+            <option value="">{T('All SOPs')}</option>
+            {sopDocuments.map((sop) => <option key={sop.id} value={sop.id}>{sop.documentCode ? `${sop.documentCode} · ` : ''}{sop.title}</option>)}
+          </select>
+        </label>}
+      </div>
+    </div>}
+
+    {categoryId === 'policies-procedures' ? <div className="vault-policy-groups">
+      {policyGroups.map(({ kind, documents: group }) => <section className="vault-policy-group" key={kind}>
+        <div className="vault-policy-group-head"><h2>{T(POLICY_KIND_LABELS[kind] as string)}</h2><span>{group.length}</span></div>
+        <div className="vault-policy-group-list">
+          {group.map((document) => <button type="button" key={document.id} onClick={() => setOpenId(document.id)}>{document.title}</button>)}
+          {!group.length && <p>{T('No documents published yet')}</p>}
+        </div>
+      </section>)}
+    </div> : <div className="vault-register-wrap">
       <table className="vault-register">
         <colgroup>
           <col className="vault-col-sr" />
@@ -179,11 +232,11 @@ export function VaultShelf({ categoryId, siteName, departments = [], documents =
         <span>{T('Approved files will be listed here once the safety team publishes them from the admin panel.')}</span>
         <span>{T('Content is not connected in the UI preview.')}</span>
       </div>}
-    </div>
+    </div>}
 
     {/* The same five fields as the register, arranged as two aligned lines on a phone:
      * serial number and name, then document number, status and View. */}
-    <div className="vault-card-list">
+    {categoryId !== 'policies-procedures' && <div className="vault-card-list">
       {shelf.map((document, index) => {
         const validity = registerValidity(document.validUpto, today);
         return <article key={document.id} className={`vault-card ${openId === document.id ? 'is-open' : ''}`}>
@@ -209,7 +262,7 @@ export function VaultShelf({ categoryId, siteName, departments = [], documents =
         <span>{T('Approved files will be listed here once the safety team publishes them from the admin panel.')}</span>
         <span>{T('Content is not connected in the UI preview.')}</span>
       </div>}
-    </div>
+    </div>}
 
     {open && <div className="vault-detail" ref={detailRef}>
       <button className="vault-detail-back" type="button" onClick={() => setOpenId(null)}><ArrowLeft size={16} /> {T('Back')}</button>

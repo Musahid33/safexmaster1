@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { ArrowLeft, Camera, ChevronRight, ImagePlus, Images, LockKeyhole, MapPin, RotateCcw, Search, Send, X } from 'lucide-react';
+import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
+import { ArrowLeft, ChevronRight, ImagePlus, LockKeyhole, MapPin, RotateCcw, Search, Send, X } from 'lucide-react';
 import type { EmployeeDirectory } from '@/lib/employee-directory';
 import type { Employee, HazardCategory, Language, ReportType, SeverityLevel, Site } from '@/lib/types';
 import { HAZARD_CATEGORIES, SEVERITY_LEVELS } from '@/lib/types';
@@ -154,8 +154,6 @@ export default function ReportWorkflow({ type, tenantId, site, directory, langua
   const [severity, setSeverity] = useState<Severity | ''>('');
   const [photo, setPhoto] = useState<File | null>(null);
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
-  const photoInputRef = useRef<HTMLInputElement>(null);
-  const cameraInputRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   /** True once a saved draft has been loaded, so the form can say the text was restored. */
@@ -294,16 +292,15 @@ export default function ReportWorkflow({ type, tenantId, site, directory, langua
   }
 
   function handlePhotoChange(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0] ?? null;
-    if (file && !['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-      setPhoto(null);
-      event.target.value = '';
+    const file = event.target.files?.[0];
+    if (!file) return;
+    // Keep the last valid attachment on cancel/error and allow picking the same file again.
+    event.target.value = '';
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
       setError('Choose a JPEG, PNG, or WebP image for photo evidence.');
       return;
     }
-    if (file && file.size > 12 * 1024 * 1024) {
-      setPhoto(null);
-      event.target.value = '';
+    if (file.size > 12 * 1024 * 1024) {
       setError('Photo cannot exceed 12 MB. Choose a smaller image.');
       return;
     }
@@ -313,8 +310,6 @@ export default function ReportWorkflow({ type, tenantId, site, directory, langua
 
   function clearPhoto() {
     setPhoto(null);
-    if (photoInputRef.current) photoInputRef.current.value = '';
-    if (cameraInputRef.current) cameraInputRef.current.value = '';
   }
 
   // Build one preview URL per selected file and revoke it when the file changes or the
@@ -442,7 +437,7 @@ export default function ReportWorkflow({ type, tenantId, site, directory, langua
           {employee && <div className="auto-fields report-identity-fields"><label><small>{T('Your Name')}</small><input className="identity-readonly" value={employee.name} readOnly /></label><label><small>{T('Employee ID')}</small><input className="identity-readonly" value={employee.empNo} readOnly /></label><label className="wide"><small>{T('Designation · auto-filled')}</small><input className="identity-readonly" value={employee.designation} readOnly /></label><button type="button" className="clear-employee" onClick={() => { setEmployee(null); setEmployeeQuery(''); }}>{T('Change profile')}</button></div>}
           <small className="field-help">{T('Select a suggestion to fill your name, Employee ID and designation. The lookup uses the employee master for the selected site.')}</small>
         </section>}
-        {anonymous && <div className="privacy-note report-privacy"><LockKeyhole size={15} /> {T('Identity fields are hidden. Avoid identifying details in your text and photos. This is a UI preview; reports are not submitted.')}</div>}
+        {anonymous && <div className="privacy-note report-privacy"><LockKeyhole size={15} /> {tenantId && tenantId !== 'demo-tenant' ? T('Avoid identifying details in your description and photos.') : T('Identity fields are hidden. Avoid identifying details in your text and photos. This is a UI preview; reports are not submitted.')}</div>}
 
         <div className={`form-two-column ${showLocation && !showDepartment ? 'single-column' : ''}`}>
           {showLocation && <div><label className="field-label" htmlFor="report-location">📍 {T('Location / area')} <span className="required">*</span></label><input id="report-location" className="form-control" value={location} onChange={(event) => setLocation(event.target.value)} placeholder={T('E.g., Blast Furnace Site-4, Sheet Mill A')} required /></div>}
@@ -476,22 +471,6 @@ export default function ReportWorkflow({ type, tenantId, site, directory, langua
           <label className="field-label" htmlFor="report-action">⚡ {T('Immediate Action Taken')} <span className="required">*</span></label>
           <VoiceTextArea id="report-action" value={immediateAction} onChange={setImmediateAction} language={language} rows={3} maxLength={600} placeholder={T('Describe any immediate action taken to make the area safe.')} required voiceEnabled={voiceEnabled} onError={setError} />
 
-          <span className="field-label">📷 {T('Attach Photo')} <span className="optional">{T('Optional')}</span></span>
-          <div className="photo-actions">
-            <label className="upload-button photo-action">
-              <Camera size={18} aria-hidden="true" /><span>{T('Take photo')}</span>
-              <input ref={cameraInputRef} type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onChange={handlePhotoChange} />
-            </label>
-            <label className="upload-button photo-action">
-              <Images size={18} aria-hidden="true" /><span>{T('From gallery')}</span>
-              <input ref={photoInputRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={handlePhotoChange} />
-            </label>
-          </div>
-          <small className="field-help">{T('Camera or gallery')} · {T('Image only · maximum 12 MB')}</small>
-          {photo && <div className="photo-preview">
-            {photoPreview && <img src={photoPreview} alt={photo.name} />}
-            <div className="photo-preview-meta"><span><ImagePlus size={14} aria-hidden="true" />{photo.name}</span><button type="button" onClick={clearPhoto} aria-label={T('Remove photo')}>{T('Remove')}</button></div>
-          </div>}
         </> : <>
           <label className="field-label" htmlFor="report-description">{descriptionLabel} <span className="required">*</span></label>
           <VoiceTextArea
@@ -522,9 +501,18 @@ export default function ReportWorkflow({ type, tenantId, site, directory, langua
             onError={setError}
           />
 
-          <label className="upload-button report-upload"><ImagePlus size={17} /><span>{photo?.name ?? T('Attach photo (optional)')}</span><input ref={photoInputRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={handlePhotoChange} /><small>{T('Image only · maximum 12 MB')}</small></label>
-          {photo && <div className="photo-file-row"><span><ImagePlus size={14} />{photo.name}</span><button type="button" onClick={clearPhoto} aria-label={T('Remove photo')}>{T('Remove')}</button></div>}
         </>}
+
+        <label className="upload-button photo-action">
+          <ImagePlus size={18} aria-hidden="true" /><span>{T('Attach photo (optional)')}</span>
+          {/* Leave capture unset so mobile browsers can offer both camera and gallery. */}
+          <input type="file" accept="image/*" onChange={handlePhotoChange} />
+        </label>
+        <small className="field-help">{T('Camera or gallery')} · {T('Image only · maximum 12 MB')}</small>
+        {photo && <div className="photo-preview">
+          {photoPreview && <img src={photoPreview} alt={photo.name} />}
+          <div className="photo-preview-meta"><span><ImagePlus size={14} aria-hidden="true" />{photo.name}</span><button type="button" onClick={clearPhoto} aria-label={T('Remove photo')}>{T('Remove')}</button></div>
+        </div>}
 
         {error && <div className="inline-notice warning" role="alert">{T(error)}</div>}
         <div className="form-footer report-submit-footer"><button className="primary-button" type="submit" disabled={submitting}><Send size={16} /> {T(submitting ? 'Saving report…' : 'Save report')}</button></div>

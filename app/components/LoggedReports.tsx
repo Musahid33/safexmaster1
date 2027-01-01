@@ -1,6 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortalReportFeed } from '@/lib/portal-client';
+import { FEED_PAGE_SIZE, parseReportFeed, type LoggedReport, type ReportFeed } from '@/lib/report-feed';
 import { ClipboardList, Filter, ImagePlus, Loader2, RefreshCw, Search, X } from 'lucide-react';
 import { safeResourceUrl } from '@/lib/safe-url';
 import type { ReportStatus, ReportType, Site } from '@/lib/types';
@@ -24,30 +26,12 @@ import './logged-reports.css';
  * because a site feed with no name on it is not actionable.
  */
 
-export type LoggedReport = {
-  reference: string;
-  type: ReportType;
-  category: string | null;
-  area: string | null;
-  department: string | null;
-  severity: string | null;
-  occurredAt: string | null;
-  filedAt: string;
-  status: ReportStatus;
-  summary: string;
-  description: string;
-  immediateAction: string | null;
-  reporterName: string | null;
-  hasPhoto: boolean;
-  photoUrl: string | null;
-  /** Which site logged it — the server fills these; used by the location dropdown. */
-  siteId?: string;
-  siteName?: string;
-};
+export type { LoggedReport };
 
-type Feed = { reports: LoggedReport[]; total: number };
+type Feed = ReportFeed;
 
-const PAGE_SIZE = 100;
+const PAGE_SIZE = FEED_PAGE_SIZE;
+const REPORTS_UNAVAILABLE = 'Reports could not be loaded. Check the connection and try again.';
 const TYPE_FILTERS: Array<'All' | ReportType> = [
   'All', 'Near Miss', 'Hazard', 'Unsafe Condition', 'Unsafe Act', 'Safety Observation'
 ];
@@ -71,12 +55,22 @@ function formatDay(value: string | null | undefined): string {
   return new Intl.DateTimeFormat(undefined, { day: '2-digit', month: 'short', year: 'numeric' }).format(date);
 }
 
-export default function LoggedReports({ sites = [], selectedSiteId = '', demoReports }: {
+export default function LoggedReports({ sites = [], selectedSiteId = '', demoReports, companySlug = null }: {
   sites?: Site[];
   selectedSiteId?: string;
   demoReports?: readonly LoggedReport[];
+  /** The company this portal belongs to; its reports are read from the database. */
+  companySlug?: string | null;
 }) {
   const { T } = useI18n();
+  const siteKey = sites.map((site) => site.id).join(',');
+  /** Reads the company's feed; rows for a site this portal does not list are discarded. */
+  const loadFeed = useMemo(() => {
+    if (!companySlug || demoReports) return null;
+    const siteIds = siteKey.split(',');
+    return createPortalReportFeed(companySlug, (value) => parseReportFeed(value, siteIds));
+  }, [companySlug, demoReports, siteKey]);
+  const latestRequest = useRef(0);
   /**
    * '' means All locations. The feed opens on every location so nothing is hidden behind a
    * filter the worker has to discover, and the location drop-down narrows it on demand.
@@ -119,11 +113,33 @@ export default function LoggedReports({ sites = [], selectedSiteId = '', demoRep
       setError('');
       return;
     }
-    if (offset === 0) setFeed({ reports: [], total: 0 });
-    setError('Reports are not connected in the UI preview.');
-  }, [demoReports, siteChoice]);
+    if (!loadFeed) {
+      // No company behind this page (the plain UI preview): there is no database to read.
+      setFeed({ reports: [], total: 0 });
+      setError('Reports are not connected in the UI preview.');
+      return;
+    }
+    // Only the newest request may write: a slow answer for a location the worker has already
+    // left must not replace the list they are now looking at.
+    const request = ++latestRequest.current;
+    try {
+      const page = await loadFeed(siteChoice, offset);
+      if (request !== latestRequest.current) return;
+      setFeed((current) => {
+        if (offset === 0) return page;
+        const seen = new Set(current.reports.map((report) => report.reference));
+        return { reports: [...current.reports, ...page.reports.filter((report) => !seen.has(report.reference))], total: page.total };
+      });
+      setError('');
+    } catch {
+      if (request !== latestRequest.current) return;
+      if (offset === 0) setFeed({ reports: [], total: 0 });
+      setError(REPORTS_UNAVAILABLE);
+    }
+  }, [demoReports, loadFeed, siteChoice]);
 
   useEffect(() => {
+    setLoading(true);
     void load(0).finally(() => setLoading(false));
   }, [load]);
 
@@ -377,7 +393,7 @@ export default function LoggedReports({ sites = [], selectedSiteId = '', demoRep
               />
               <span className="mlr-modal-photo-hint">{T('Open full size')}</span>
             </a>
-            : <p className="mlr-modal-nophoto">{selectedPhotoUrl
+            : <p className="mlr-modal-nophoto">{selectedPhotoUrl || selected.hasPhoto
               ? T('Photo link expired. Tap Refresh to load it again.')
               : T('No attachment was added to this report.')}</p>}
         </div>

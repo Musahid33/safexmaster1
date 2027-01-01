@@ -12,6 +12,7 @@ export type EmployeeRow = {
   active: boolean;
   archived: boolean;
   createdAt: string;
+  photoUrl: string | null;
 };
 export type EmployeeDirectory = {
   employees: EmployeeRow[];
@@ -22,14 +23,14 @@ export type EmployeeDirectory = {
 };
 export type EmployeePassport = {
   employee: EmployeeRow;
-  details: { designation: string | null; skillGrade: string | null; validUntil: string | null };
+  details: { designation: string | null; skillGrade: string | null; validUntil: string | null; photoUrl: string | null };
   rewards: { id: string; title: string; description: string | null; locationName: string | null; createdAt: string }[];
 };
 
 type UserRow = {
   id: string; display_name: string | null; employee_code: string | null;
   location_id: string | null; department_id: string | null; active: boolean;
-  created_at: string; archived_at?: string | null; passport_designation?: string | null; passport_skill_grade?: string | null; passport_valid_until?: string | null;
+  created_at: string; archived_at?: string | null; passport_designation?: string | null; passport_skill_grade?: string | null; passport_valid_until?: string | null; passport_photo_url?: string | null;
 };
 
 function mapEmployee(row: UserRow, locationName: Map<string, string>, departmentName: Map<string, string>): EmployeeRow {
@@ -44,6 +45,7 @@ function mapEmployee(row: UserRow, locationName: Map<string, string>, department
     active: row.active,
     archived: Boolean(row.archived_at),
     createdAt: row.created_at
+    ,photoUrl: row.passport_photo_url ?? null
   };
 }
 
@@ -71,7 +73,7 @@ export async function loadEmployees(companyId: string | null, locationId: string
     const departmentName = new Map(lookups.departments.map((d) => [d.id, d.name]));
 
     let archivalQuery = db.from('users')
-      .select('id, display_name, employee_code, location_id, department_id, active, archived_at, created_at')
+       .select('id, display_name, employee_code, location_id, department_id, active, archived_at, created_at, passport_photo_url')
       .eq('company_id', companyId).order('created_at', { ascending: false }).limit(500);
     if (locationId) archivalQuery = archivalQuery.eq('location_id', locationId);
     const withArchival = await archivalQuery;
@@ -80,7 +82,7 @@ export async function loadEmployees(companyId: string | null, locationId: string
     if (withArchival.error) {
       // Archival migration not applied yet — fall back gracefully.
       let fallbackQuery = db.from('users')
-        .select('id, display_name, employee_code, location_id, department_id, active, created_at')
+         .select('id, display_name, employee_code, location_id, department_id, active, created_at, passport_photo_url')
         .eq('company_id', companyId).order('created_at', { ascending: false }).limit(500);
       if (locationId) fallbackQuery = fallbackQuery.eq('location_id', locationId);
       const fallback = await fallbackQuery;
@@ -104,7 +106,7 @@ export async function loadEmployeePassport(companyId: string | null, employeeId:
     const lookups = await loadLookups(db, companyId);
     if (!lookups) return null;
     const { data: rows, error } = await db.from('users')
-      .select('id, display_name, employee_code, location_id, department_id, active, archived_at, created_at, passport_designation, passport_skill_grade, passport_valid_until')
+       .select('id, display_name, employee_code, location_id, department_id, active, archived_at, created_at, passport_designation, passport_skill_grade, passport_valid_until, passport_photo_url')
       .eq('company_id', companyId).eq('id', employeeId).limit(1);
     const row = (rows ?? [])[0] as UserRow | undefined;
     if (error || !row) return null;
@@ -117,7 +119,7 @@ export async function loadEmployeePassport(companyId: string | null, employeeId:
 
     return {
       employee: mapEmployee(row, locationName, departmentName),
-      details: { designation: row.passport_designation ?? null, skillGrade: row.passport_skill_grade ?? null, validUntil: row.passport_valid_until ?? null },
+       details: { designation: row.passport_designation ?? null, skillGrade: row.passport_skill_grade ?? null, validUntil: row.passport_valid_until ?? null, photoUrl: row.passport_photo_url ?? null },
       rewards: (rewardRows ?? []).map((reward: { id: string; title: string; description: string | null; location_id: string | null; created_at: string }) => ({
         id: reward.id,
         title: reward.title,

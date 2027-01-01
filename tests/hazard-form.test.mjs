@@ -28,10 +28,10 @@ test('the hazard form requires category, severity and immediate action', () => {
   assert.ok(hazardBlock.includes('Immediate action is required to make the area safe.'), 'missing immediate-action validation');
 });
 
-test('the hazard form offers camera and gallery photo capture', () => {
-  assert.ok(workflow.includes('capture="environment"'), 'camera capture input is missing');
-  assert.ok(workflow.includes("T('Take photo')"), 'camera button label is missing');
-  assert.ok(workflow.includes("T('From gallery')"), 'gallery button label is missing');
+test('the report form uses one photo button that lets mobile browsers offer camera and gallery', () => {
+  assert.ok(workflow.includes('type="file" accept="image/*"'), 'single image file input is missing');
+  assert.ok(!workflow.includes('capture='), 'capture attribute would bypass the camera/gallery chooser');
+  assert.ok(workflow.includes("T('Camera or gallery')"), 'camera or gallery hint is missing');
   // Object URLs must be revoked so a long session cannot leak memory.
   assert.ok(workflow.includes('URL.revokeObjectURL'), 'photo preview URL is never revoked');
 });

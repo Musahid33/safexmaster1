@@ -15,6 +15,8 @@ export type SafetyAlertAttachment = {
 
 export type SafetyAlert = {
   id: string;
+  /** Site the alert was published for; null or absent means every site of the company. */
+  siteId?: string | null;
   category: SafetyAlertCategory;
   title: string;
   date: string;

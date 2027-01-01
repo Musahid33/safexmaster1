@@ -1,36 +1,10 @@
 'use client';
 
 import { ChevronRight, FileText, Scale, ShieldAlert, ScrollText, type LucideIcon } from 'lucide-react';
-import type { DocumentType } from '@/lib/content/catalog';
 import { useI18n } from './I18nProvider';
 
-export type VaultCategoryId = 'sop-swp' | 'risk-assessments' | 'legal-compliance' | 'policies-procedures';
-
-/**
- * A document as the publishing panel saved it, and as /api/content returns it.
- *
- * These are the register columns: department, section, document number, revision and the
- * validity date the shelf's status chip is computed from.
- */
-export type VaultDocument = {
-  id: string;
-  category: VaultCategoryId;
-  title: string;
-  summary: string | null;
-  documentCode: string | null;
-  documentType: DocumentType;
-  revision: string | null;
-  department: string | null;
-  section: string | null;
-  effectiveDate: string | null;
-  validUpto: string | null;
-  publishedAt: string | null;
-  fileUrl: string | null;
-  fileName: string | null;
-  mimeType: string | null;
-  /** True for a row that points at an external link instead of an uploaded file. */
-  external: boolean;
-};
+export type { VaultCategoryId, VaultDocument } from '@/lib/vault-fields';
+import type { VaultCategoryId, VaultDocument } from '@/lib/vault-fields';
 
 type VaultCategory = {
   id: VaultCategoryId;

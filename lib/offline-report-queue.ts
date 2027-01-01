@@ -58,11 +58,17 @@ export async function pendingReports(tenantId: string): Promise<QueuedReport[]> 
   return all.filter((entry) => entry.tenantId === tenantId).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 
-/** Call while the app is open on startup and when online. No records are removed on failure. */
+/**
+ * Call while the app is open on startup and when online. No records are removed on failure.
+ *
+ * A report the server answers but does not accept stays queued and the next one is tried, so
+ * one rejected report cannot hold back every report behind it. A thrown error means the
+ * server could not be reached at all, and the run stops until the next attempt.
+ */
 export async function syncQueuedReports(tenantId: string, send: ReportSender): Promise<void> {
   for (const entry of await pendingReports(tenantId)) {
     try {
-      if (await send(entry) !== true) return;
+      if (await send(entry) !== true) continue;
       await transact('readwrite', (store) => store.delete(entry.id));
     } catch { return; }
   }

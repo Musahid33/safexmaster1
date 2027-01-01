@@ -1,27 +1,19 @@
 import Link from 'next/link';
-import { Award, CalendarDays, ClipboardList, HardHat, Megaphone, Search, TriangleAlert, UserPlus, UsersRound } from 'lucide-react';
+import { ClipboardList, HardHat, Search, TriangleAlert, UsersRound } from 'lucide-react';
 import type { DashboardData } from '@/lib/server/dashboard-stats';
 
 const dateFormat = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
-
-const QUICK_ACTIONS = [
-  { label: 'Add Employee', href: '/company-admin/employees', icon: UserPlus },
-  { label: 'Publish Circular', href: '/company-admin/circulars', icon: Megaphone },
-  { label: 'Publish Notice', href: '/company-admin/circulars', icon: Megaphone },
-  { label: 'Add Event', href: '/company-admin/events', icon: CalendarDays },
-  { label: 'Add Reward', href: '/company-admin/rewards', icon: Award }
-];
 
 const STATUS_LABEL: Record<string, string> = { open: 'Open', in_progress: 'In progress', closed: 'Closed' };
 
 export function DashboardPage({ data, selectedLocation, preview = false }: { data: DashboardData | null; selectedLocation: string; preview?: boolean }) {
   const connected = data !== null;
-  const stats = data?.stats ?? { employees: 0, openHazards: 0, openObservations: 0, openIncidents: 0 };
+  const stats = data?.stats ?? { employees: 0, openHazards: 0, openNearMisses: 0, openObservations: 0 };
   const cards = [
     { label: 'Total Employees', value: stats.employees, icon: UsersRound, tone: 'tone-0' },
     { label: 'Open Hazards', value: stats.openHazards, icon: TriangleAlert, tone: 'tone-1' },
-    { label: 'Open Observations', value: stats.openObservations, icon: Search, tone: 'tone-2' },
-    { label: 'Open Incidents', value: stats.openIncidents, icon: HardHat, tone: 'tone-3' }
+    { label: 'Open Near Miss', value: stats.openNearMisses, icon: Search, tone: 'tone-2' },
+    { label: 'Open Safety Observations', value: stats.openObservations, icon: HardHat, tone: 'tone-3' }
   ];
 
   return <>
@@ -41,11 +33,6 @@ export function DashboardPage({ data, selectedLocation, preview = false }: { dat
         <p>{label}</p>
         <strong>{connected ? value : '—'}</strong>
       </div>)}
-    </div>
-
-    <div className="owner-section-heading"><div><h2>Quick actions</h2><p>Common tasks for your company workspace.</p></div></div>
-    <div className="company-action-grid dash-actions">
-      {QUICK_ACTIONS.map(({ label, href, icon: Icon }) => <Link href={preview ? href.replace('/company-admin/', '/company-console-preview/') : href} key={label} className="dash-action"><span><Icon size={19} /></span><b>{label}</b></Link>)}
     </div>
 
     <section className="owner-card dash-card">

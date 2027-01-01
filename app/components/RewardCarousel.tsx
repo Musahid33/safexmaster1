@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Award, Pause, Play } from 'lucide-react';
 import { useI18n } from './I18nProvider';
 
@@ -14,7 +14,7 @@ const SLIDE_LABELS = [
 export type RecognitionGalleryItem = {
   id: string;
   /** Site owning this recognition; the caller also enforces tenant scoping. */
-  siteId: string;
+  siteId: string | null;
   altText: string;
   imageUrl?: string | null;
   artworkIndex?: number;
@@ -23,11 +23,12 @@ export type RecognitionGalleryItem = {
   employeeName?: string | null;
   designation?: string | null;
   rewardFor?: string | null;
+  createdAt?: string | null;
 };
 
-type Props = { items?: readonly RecognitionGalleryItem[] | null; siteSelected: boolean };
+type Props = { items?: readonly RecognitionGalleryItem[] | null; siteSelected: boolean; onViewMore?: () => void };
 
-export default function RewardCarousel({ items = null, siteSelected }: Props) {
+export default function RewardCarousel({ items = null, siteSelected, onViewMore }: Props) {
   const { T } = useI18n();
   const [paused, setPaused] = useState(false);
   const publishedItems = items?.filter((item) => item.isPublished === true) ?? [];
@@ -38,7 +39,8 @@ export default function RewardCarousel({ items = null, siteSelected }: Props) {
     <div className="recognition-empty-copy"><b>{T('Celebrating safety champions')}</b><span>{T(!siteSelected ? 'Rewards for your selected site will appear here once site data is available.' : items === null ? 'Rewards and recognition are not connected in this UI preview.' : 'No recognition has been published for this site yet.')}</span></div>
   </div>;
 
-  return <div className={`reward-gallery ${paused ? 'paused' : ''}`} role="region" aria-roledescription="carousel" aria-label={T('Rewards and Recognition Gallery')}>
+  return <div className={`reward-gallery ${paused ? 'paused' : ''}`} role="region" aria-roledescription="carousel" aria-label={T('Rewards and Recognition Gallery')}
+    onPointerDown={() => setPaused(true)}>
     <div className="reward-gallery-viewport">
       <div className="reward-gallery-track" style={{ animationDuration: `${Math.max(18, publishedItems.length * 6)}s` }}>
         {[0, 1].map((copy) => <div className="reward-gallery-group" key={`gallery-copy-${copy}`} aria-hidden={copy === 1 ? true : undefined}>
@@ -52,7 +54,8 @@ export default function RewardCarousel({ items = null, siteSelected }: Props) {
                 ? <img className="reward-gallery-image" src={item.imageUrl} alt={name ? `Photo of ${name}` : item.altText} loading="lazy" decoding="async" />
                 : <RewardArtwork slide={(item.artworkIndex ?? index) % SLIDE_LABELS.length} />}
               {(name || reward) && <figcaption className="reward-gallery-overlay">
-                {name && <b title={name}>{name}</b>}
+                 {name && <b title={name}>{name}</b>}
+                 {item.designation && <small>{item.designation}</small>}
                 {reward && <span>{reward}</span>}
               </figcaption>}
             </figure>;
@@ -60,10 +63,44 @@ export default function RewardCarousel({ items = null, siteSelected }: Props) {
         </div>)}
       </div>
     </div>
+    {onViewMore && <button className="reward-gallery-view-more" type="button" onClick={onViewMore}>{T('View more')} </button>}
     <button className="reward-gallery-pause" type="button" onClick={() => setPaused((value) => !value)} aria-label={T(paused ? 'Resume gallery scrolling' : 'Pause gallery scrolling')} aria-pressed={paused}>
       {paused ? <Play size={16} aria-hidden="true" /> : <Pause size={16} aria-hidden="true" />}
     </button>
   </div>;
+}
+
+export function RewardsGalleryPage({ items, sites, onBack }: {
+  items: readonly RecognitionGalleryItem[];
+  sites: readonly { id: string; name: string }[];
+  onBack: () => void;
+}) {
+  const { T, language } = useI18n();
+  const [locationId, setLocationId] = useState('');
+  const [month, setMonth] = useState('');
+  const locale = language === 'en' ? 'en-IN' : `${language}-IN`;
+  const months = useMemo(() => [...new Set(items.map((item) => item.createdAt?.slice(0, 7)).filter(Boolean))].sort().reverse() as string[], [items]);
+  const filtered = useMemo(() => items.filter((item) => (!locationId || item.siteId === locationId) && (!month || item.createdAt?.slice(0, 7) === month)), [items, locationId, month]);
+  return <section className="page-panel rewards-page">
+    <div className="page-heading"><div><span className="eyebrow">{T('RECOGNITION')} · {T('All locations')}</span><h1>{T('Rewards & Recognition Gallery')}</h1><p>{T('Celebrate the latest safety champions across all locations.')}</p></div><button className="secondary-button" type="button" onClick={onBack}>{T('Home')}</button></div>
+    <div className="safety-alert-date-bar feed-filter-bar">
+      <div className="safety-alert-date-bar-head"><span className="safety-alert-date-bar-title">{T('Filter rewards')}</span>{(locationId || month) && <button className="safety-alert-date-reset" type="button" onClick={() => { setLocationId(''); setMonth(''); }}>{T('Clear')}</button>}</div>
+      <div className="safety-alert-date-inputs">
+        <label className="safety-alert-date-field"><span>{T('By Location')}</span><select className="feed-filter-select" value={locationId} onChange={(event) => setLocationId(event.target.value)}><option value="">{T('All locations')}</option>{sites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}</select></label>
+        <label className="safety-alert-date-field"><span>{T('By Month')}</span><select className="feed-filter-select" value={month} onChange={(event) => setMonth(event.target.value)}><option value="">{T('All months')}</option>{months.map((value) => <option key={value} value={value}>{new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric' }).format(new Date(`${value}-01T12:00:00Z`))}</option>)}</select></label>
+      </div>
+    </div>
+    <div className="reward-gallery-grid">{filtered.map((item, index) => <RewardCard item={item} index={index} key={item.id} />)}</div>
+    {!filtered.length && <div className="empty-state">{T('No recognition has been published for these filters.')}</div>}
+  </section>;
+}
+
+function RewardCard({ item, index }: { item: RecognitionGalleryItem; index: number }) {
+  const name = item.employeeName?.trim() ?? '';
+  return <figure className="reward-gallery-card reward-gallery-grid-card">
+    {item.imageUrl ? <img className="reward-gallery-image" src={item.imageUrl} alt={name ? `Photo of ${name}` : item.altText} /> : <RewardArtwork slide={(item.artworkIndex ?? index) % SLIDE_LABELS.length} />}
+    <figcaption className="reward-gallery-caption">{name && <b>{name}</b>}{item.designation && <small>{item.designation}</small>}{item.rewardFor && <span>{item.rewardFor}</span>}</figcaption>
+  </figure>;
 }
 
 function RewardArtwork({ slide }: { slide: number }) {

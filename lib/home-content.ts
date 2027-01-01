@@ -39,6 +39,49 @@ export function formatHomeFeedTime(value: string, locale = 'en-IN', timeZone = A
   return new Intl.DateTimeFormat(locale, { timeZone, hour: '2-digit', minute: '2-digit' }).format(new Date(value));
 }
 
+/** Calendar month (`YYYY-MM`) of a feed date in the portal's time zone, or '' when invalid. */
+export function homeFeedMonth(value: string, timeZone = APP_TIME_ZONE): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone, year: 'numeric', month: '2-digit'
+  }).formatToParts(date);
+  const year = parts.find((part) => part.type === 'year')?.value;
+  const month = parts.find((part) => part.type === 'month')?.value;
+  return year && month ? `${year}-${month}` : '';
+}
+
+/** Human-readable month label for a `YYYY-MM` key (e.g. "January 2027"). */
+export function formatFeedMonth(month: string, locale = 'en-IN'): string {
+  const date = new Date(`${month}-01T12:00:00Z`);
+  if (Number.isNaN(date.getTime())) return month;
+  return new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric' }).format(date);
+}
+
+/**
+ * Filter the company's published feed for an archive screen.
+ * Empty `locationId`/`month` mean "All locations"/"All months"; a chosen location also
+ * includes company-wide rows (siteId null), which appear for every location.
+ */
+export function filterFeedArchive(
+  items: readonly HomeFeedItem[],
+  kind: HomeFeedKind,
+  options: { locationId?: string; month?: string } = {}
+): HomeFeedItem[] {
+  const locationId = options.locationId ?? '';
+  const month = options.month ?? '';
+  return items.filter((item) => {
+    const typeMatches = kind === 'events' ? item.type === 'Event'
+      : kind === 'circulars' ? item.type === 'Circular'
+        : kind === 'notices' ? item.type === 'Notice'
+          : item.type === 'Circular' || item.type === 'Notice';
+    if (!typeMatches) return false;
+    if (locationId && item.siteId && item.siteId !== locationId) return false;
+    if (month && homeFeedMonth(item.date) !== month) return false;
+    return true;
+  });
+}
+
 function parseHttpUrl(value: string | null | undefined): string | null {
   const trimmed = value?.trim();
   if (!trimmed || trimmed.startsWith('//')) return null;

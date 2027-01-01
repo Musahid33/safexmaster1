@@ -12,6 +12,7 @@ type Props = {
   site: Site | null;
   sites?: readonly Site[];
   companyName?: string | null;
+  companySlug?: string | null;
   directory: EmployeeDirectory;
   /** Which source answered, so a test never confuses "not found" with "wrong source". */
   directoryMode?: 'supabase' | 'sheet' | 'unavailable';
@@ -51,7 +52,7 @@ const UNAVAILABLE_HINT: Record<DirectoryUnavailableReason, string> = {
 };
 type UiMessage = { key: string; params?: Record<string, string | number> };
 
-export default function ProfileSearchDialog({ site, sites, companyName, directory, directoryMode, directoryReason, employeeCount = 0, onClose, privateAccess = null, autoEmployeeId, profileQrPath, history }: Props) {
+export default function ProfileSearchDialog({ site, sites, companyName, companySlug, directory, directoryMode, directoryReason, employeeCount = 0, onClose, privateAccess = null, autoEmployeeId, profileQrPath, history }: Props) {
   const { T } = useI18n();
   const [employeeId, setEmployeeId] = useState('');
   const [result, setResult] = useState<Employee | null>(null);
@@ -60,6 +61,18 @@ export default function ProfileSearchDialog({ site, sites, companyName, director
   // With no usable source, every search would end as "no profile was found", which reads
   // as a wrong Employee ID. Block the lookup and say what is actually wrong instead.
   const lookupUnavailable = directoryMode === 'unavailable';
+  const pinAccess: PrivateAccessGateway | null = privateAccess ?? (companySlug ? {
+    async sendOtp() { /* Legacy OTP is not used for profile PIN access. */ },
+    async verifyOtp() { return false; },
+    async verifyPin(employeeNo: string, pin: string) {
+      const response = await fetch(`/api/portal/${encodeURIComponent(companySlug)}/private-access`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ employeeId: employeeNo, pin })
+      });
+      if (!response.ok) return false;
+      const result = await response.json() as { ok?: boolean };
+      return result.ok === true;
+    }
+  } : null);
 
   async function runSearch(rawId: string) {
     const id = rawId.trim().toUpperCase();
@@ -117,7 +130,7 @@ export default function ProfileSearchDialog({ site, sites, companyName, director
       onBack={() => { setResult(null); setEmployeeId(''); setMessage(null); }}
       onClose={onClose}
       history={history}
-      privateAccess={privateAccess}
+       privateAccess={pinAccess}
       profileQrPath={profileQrPath}
     />;
   }
@@ -129,7 +142,7 @@ export default function ProfileSearchDialog({ site, sites, companyName, director
     {directoryMode && <div className={`directory-source ${directoryMode === 'unavailable' ? 'is-unavailable' : ''}`} role="status">
       <span className="directory-source-dot" aria-hidden="true" />
       <b>{SOURCE_LABEL[directoryMode]}</b>
-      {directoryMode !== 'unavailable' && <span>· {employeeCount.toLocaleString('en-IN')} active employees</span>}
+      {directoryMode !== 'unavailable' && employeeCount > 0 && <span>· {employeeCount.toLocaleString('en-IN')} active employees</span>}
       {directoryMode === 'unavailable' && <span>· {directoryReason ? UNAVAILABLE_HINT[directoryReason] : 'no employee source answered'}</span>}
     </div>}
   </div></div>;

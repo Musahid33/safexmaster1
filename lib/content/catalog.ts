@@ -48,7 +48,8 @@ export const VAULT_CATEGORIES: Record<VaultCategoryKey, VaultCategoryDefinition>
 
 /** Database vocabulary for `documents.document_type`. */
 export const DOCUMENT_TYPES = [
-  'sop', 'swp', 'risk_assessment', 'legal_register', 'policy', 'procedure', 'minutes', 'document'
+  'sop', 'swp', 'risk_assessment', 'legal_register', 'policy', 'procedure', 'minutes', 'document',
+  'tpi', 'calibration', 'msds', 'other'
 ] as const;
 export type DocumentType = (typeof DOCUMENT_TYPES)[number];
 
@@ -60,7 +61,23 @@ export const DOCUMENT_TYPE_LABELS: Record<DocumentType, string> = {
   policy: 'Policy',
   procedure: 'Procedure',
   minutes: 'Minutes',
-  document: 'Document'
+  document: 'Document',
+  tpi: 'TPI',
+  calibration: 'Calibration',
+  msds: 'MSDS',
+  other: 'Other'
+};
+
+/** Fixed Policy & Procedures sections, stored in `documents.policy_kind`. */
+export const POLICY_KINDS = ['hse', 'wages', 'leave', 'environment', 'reporting'] as const;
+export type PolicyKind = (typeof POLICY_KINDS)[number];
+
+export const POLICY_KIND_LABELS: Record<PolicyKind, string> = {
+  hse: 'HSE Policy',
+  wages: 'Wages Policy',
+  leave: 'Leave Policy',
+  environment: 'Environment Policy',
+  reporting: 'Reporting Procedure'
 };
 
 export function isVaultCategoryKey(value: unknown): value is VaultCategoryKey {

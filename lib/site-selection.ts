@@ -13,7 +13,7 @@ export function initialSiteId(savedId: string | null, sites: readonly { id: stri
 }
 
 /** Client-side display filter only. Future services must also enforce tenant/site authorization. */
-export function forSelectedSite<T extends { siteId: string }>(items: readonly T[], siteId: string | null | undefined): T[] {
+export function forSelectedSite<T extends { siteId: string | null }>(items: readonly T[], siteId: string | null | undefined): T[] {
   return siteId ? items.filter((item) => item.siteId === siteId) : [];
 }
 

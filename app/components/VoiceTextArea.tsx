@@ -89,7 +89,7 @@ export default function VoiceTextArea({
   const { T } = useI18n();
   const [phase, setPhase] = useState<Phase>('idle');
   const [seconds, setSeconds] = useState(0);
-  const [supported, setSupported] = useState(false);
+  const [supported, setSupported] = useState<boolean | null>(null);
   /** True between the engine's `start` and `end`; drives the live dot. */
   const [engineLive, setEngineLive] = useState(false);
   /** The two states the field paints: confirmed text, then the words being recognised now. */
@@ -574,6 +574,9 @@ export default function VoiceTextArea({
       </div>}
     </div>
 
+    {voiceEnabled && supported === false && <small className="field-help">
+      <Mic size={14} aria-hidden="true" /> {T('Voice typing is unavailable in this browser. You can still type your report.')}
+    </small>}
     {canSpeak && <div className={`voice-actions${isActive ? '' : ' is-idle'}`}>
       {phase === 'idle' && <button type="button" className="voice-action voice-start" onClick={begin}>
         <Mic size={15} /> {T('Start Recording')}
